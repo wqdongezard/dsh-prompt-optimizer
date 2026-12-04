@@ -335,6 +335,7 @@ window.__ModuleLoader__.load({
 .dsh-po-cand:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.05));color:var(--dsw-alias-label-primary,#111)}
 .dsh-po-cand[aria-selected=true]{border-color:transparent;background:var(--dsw-alias-button-info-fill,#4c7dfa);color:#fff}
 .dsh-po-cand:focus-visible{outline:none;box-shadow:0 0 0 2px var(--dsw-focus-ring-color,var(--dsw-alias-brand-primary,#4c7dfa))}
+.dsh-po-cand:disabled{opacity:.55;cursor:default}
 .dsh-po-gaps{display:flex;flex-direction:column;gap:3px;padding:2px 0 6px}
 .dsh-po-gaprow{display:flex;align-items:baseline;gap:6px;font-size:12px;line-height:18px}
 .dsh-po-gaptag{flex:none;padding:0 6px;border-radius:6px;background:var(--dsw-alias-bg-layer-2,rgba(0,0,0,.04));color:var(--dsw-alias-label-tertiary,#8a8f98);font-size:11px;line-height:17px}
@@ -787,6 +788,8 @@ window.__ModuleLoader__.load({
       // editor edits the active one and writes back on every keystroke.
       const [candidates, setCandidates] = useState([])
       const [activeCandidate, setActiveCandidate] = useState(0)
+      const activeRef = useRef(0)
+      activeRef.current = activeCandidate
       const [partial, setPartial] = useState(false)
       const [compressing, setCompressing] = useState(false)
 
@@ -1365,6 +1368,7 @@ window.__ModuleLoader__.load({
         if (target === undefined) return
         setCompressing(true)
         setSaveNote('')
+        const targetIndex = activeCandidate
         const body = {
           prompt: text,
           provider: info.selection.provider,
@@ -1379,8 +1383,10 @@ window.__ModuleLoader__.load({
             const list = Array.isArray(data.candidates) ? data.candidates : []
             const first = list.length > 0 && typeof list[0].prompt === 'string' ? list[0].prompt.trim() : ''
             if (first === '') throw new Error(t('panel.unknownError'))
-            setEdited(first)
-            setCandidates((previous) => previous.map((item, position) => (position === activeCandidate ? { ...item, text: first } : item)))
+            setCandidates((previous) => previous.map((item, position) => (position === targetIndex ? { ...item, text: first } : item)))
+            // Only refresh the editor when the user is still looking at the
+            // candidate this compression was started for.
+            if (activeRef.current === targetIndex) setEdited(first)
           })
           .catch((error) => {
             setSaveNote(t('save.failed', { error: describeError(error, t) }))
@@ -1674,6 +1680,7 @@ window.__ModuleLoader__.load({
                       role: 'tab',
                       className: 'dsh-po-cand',
                       'aria-selected': index === activeCandidate,
+                      disabled: compressing,
                       onClick: () => selectCandidate(index),
                     },
                     t('candidate.tab', { index: index + 1 }),

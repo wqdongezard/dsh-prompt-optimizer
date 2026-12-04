@@ -1,6 +1,6 @@
 {
   "name": "dsh-prompt-optimizer",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Prompt optimization in the DSH composer: rewrite the draft with the selected model, task type and depth, show what changed, offer clarification questions and multiple candidates, and keep a saved prompt library.",
   "private": true,
   "type": "module",
