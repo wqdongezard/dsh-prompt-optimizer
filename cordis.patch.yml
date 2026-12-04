@@ -1,0 +1,9 @@
+# dsh-prompt-optimizer bundle patch.
+#
+# Installed through the official plugin manager (or `dsh plugin --profile web
+# add <path>`), which appends this bundle to `dsh.profile.bundles`; the profile
+# boot merges this layer and inserts the row below. Installing the directory
+# and also editing a profile's own cordis.patch.yml double-mounts the plugin.
+- insert:
+    - id: dsh-prompt-optimizer
+      name: dsh-prompt-optimizer

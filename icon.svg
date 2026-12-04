@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Prompt optimization">
+  <defs>
+    <linearGradient id="po-bg" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#5b8dff"/>
+      <stop offset="1" stop-color="#7b5cff"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#po-bg)"/>
+  <path d="M31.9 14.6a1.4 1.4 0 0 1 2.7 0l2.1 8.1a5.6 5.6 0 0 0 4 4l8.1 2.1a1.4 1.4 0 0 1 0 2.7l-8.1 2.1a5.6 5.6 0 0 0-4 4l-2.1 8.1a1.4 1.4 0 0 1-2.7 0l-2.1-8.1a5.6 5.6 0 0 0-4-4l-8.1-2.1a1.4 1.4 0 0 1 0-2.7l8.1-2.1a5.6 5.6 0 0 0 4-4z" fill="#fff" fill-opacity="0.96"/>
+  <path d="M47 12.5v5M44.5 15h5" stroke="#fff" stroke-width="2.4" stroke-linecap="round" opacity="0.9"/>
+  <path d="M16.5 45.5v4M14.5 47.5h4" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity="0.75"/>
+</svg>

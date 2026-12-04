@@ -1,0 +1,51 @@
+{
+  "name": "dsh-prompt-optimizer",
+  "version": "0.2.0",
+  "description": "Prompt optimization and a saved prompt library in the DSH composer: rewrite the draft with the selected model, keep the results, and insert saved prompts back into the input.",
+  "private": true,
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-model-selection",
+        "@deepseek-ai/dsh-client-locale"
+      ]
+    },
+    "manifestVersion": 1
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/wqdongezard/dsh-prompt-optimizer.git"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "prompt-engineering",
+    "prompt-optimization"
+  ]
+}

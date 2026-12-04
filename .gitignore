@@ -1,0 +1,8 @@
+node_modules/
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+# runtime data, never part of the package
+library.json
+library.json.*

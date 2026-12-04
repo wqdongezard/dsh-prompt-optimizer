@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Prompt Optimization",
+    "description": "Adds a Prompt optimization button left of the composer model selector: it rewrites the draft with the current model and reasoning effort, saves results or drafts to a prompt library, and inserts saved prompts back into the input."
+  }
+}
