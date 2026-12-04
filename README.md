@@ -8,7 +8,19 @@
 - **模型来源**：默认使用当前会话的模型目录快照（`conversation.input.model` 的同一份数据），请求携带 `provider`、`model`，以及面板上显示的推理强度（未显式选择时取该模型的默认强度）。面板打开后可在“模型/强度”选择器中为本次及后续优化另选模型，该选择不写回、不改变右侧的会话模型。
 - **触发**：点击按钮只打开面板，不发起请求；面板显示将要使用的模型、当前草稿字数以及模型/强度选择器，点“开始优化”才发起改写。草稿为空或超过上限时“开始优化”保持禁用并说明原因，在输入框补全或精简后即时恢复。面板打开时再次点击按钮或按 Esc 关闭并中止请求。
 - **目录读取**：模型目录在面板打开或点击时按需解析；首次渲染早于会话作用域时不会把失败结果缓存下来，解析失败会显示原因并提供“重新读取”。
-- **结果**：面板展示优化后的完整提示词，文字可直接在预览框中手动编辑微调，字数随编辑实时更新；“替换原文”把当前编辑后的内容写回输入框草稿，“继续优化”以当前编辑内容为输入再优化一轮，“保存”把当前编辑后的内容存进已保存列表。
+- **结果**：面板展示改写后的完整提示词，文字可直接在预览框中手动编辑微调，字数随编辑实时更新；“替换原文”把当前编辑后的内容写回输入框草稿，“继续优化”以当前编辑内容为输入再改一轮，“保存”把当前编辑后的内容存进已保存列表。
+- **缺口清单**：每次改写由模型同时返回改动说明，面板在结果上方按“补充 / 调整 / 删除”三组展示，每条不超过 12 字，最多 6 条；模型没有按格式回答时清单留空，正文照常可用。
+
+## 改写选项
+
+面板在“模型/强度”下方提供一组选项，只作用于下一次请求，不写盘：
+
+- **任务类型**：通用 / 写作 / 编码 / 分析 / Agent。每类使用不同的检查维度，例如编码关注运行环境与输入输出契约，写作关注受众与事实依据。
+- **深度**：补全 / 润色。补全会主动补上影响结果但草稿未写明的需求；润色只做去歧义、去冗余、统一术语与规范格式，不新增需求、不替用户填空。
+- **长度**：不限 / 标准 / 紧凑。标准取草稿的 2.4 倍且不少于 400 字，紧凑取 1.2 倍且不少于 240 字；上限写进系统提示。结果超出预算时，面板显示“超出预算 N 字”并提供“压缩到预算”，只做删减，不加新要求。
+- **先提问再改写**（默认关闭）：先让模型提出 2 到 4 个会改变结果的缺口问题，用户在面板内逐题作答后点“按回答改写”，回答会作为补充信息进入请求；也可以“跳过，直接改写”。
+- **生成多个候选**（默认关闭）：串行生成最多 3 个候选，结果页用页签切换，每个候选各自保留编辑内容与缺口清单；某个候选超时只丢弃它，其余照常返回并提示。
+- **参考已保存提示词**（默认关闭，库为空时禁用）：用字符二元组 Jaccard 相似度在本地库中挑最多 2 条相似提示词，作为写法参考发给模型；提示只借鉴结构与措辞密度，不照搬事实。
 
 ## 已保存的提示词
 
@@ -27,8 +39,8 @@
 
 | 文件 | 作用 |
 | --- | --- |
-| `index.js` | 宿主半：注册 `/dsh-prompt-optimizer/api/{health,optimize,library,library/delete}` 路由，校验宿主信任栅栏后调用 `ctx.llm` 或读写提示词库。 |
-| `client.js` | 浏览器半：注册槽按钮与面板，负责读取草稿/模型、请求宿主、替换草稿、保存与填入提示词。 |
+| `index.js` | 宿主半：注册 `/dsh-prompt-optimizer/api/{health,optimize,clarify,library,library/delete}` 路由，校验宿主信任栅栏后调用 `ctx.llm` 或读写提示词库。 |
+| `client.js` | 浏览器半：注册槽按钮与面板，负责读取草稿/模型、选项与候选、请求宿主、替换草稿、保存与填入提示词。 |
 | `cordis.patch.yml` | bundle patch，插入一行 Host 插件。 |
 | `locale/{zh,en}.json` | Plugin Manager 的标题与描述。 |
 | `icon.svg` | 插件图标。 |
@@ -36,7 +48,8 @@
 宿主路由：
 
 - `GET /dsh-prompt-optimizer/api/health` → `{ "ok": true }`
-- `POST /dsh-prompt-optimizer/api/optimize`，请求体 `{ "prompt": string, "provider": string, "model": string, "effort"?: string }`，成功返回 `{ "ok": true, "prompt": string }`，失败返回 `{ "ok": false, "error": string }`。
+- `POST /dsh-prompt-optimizer/api/optimize`，请求体 `{ "prompt": string, "provider": string, "model": string, "effort"?: string, "taskType"?: "general"|"writing"|"coding"|"analysis"|"agent", "mode"?: "complete"|"polish"|"compress", "budget"?: number, "candidates"?: 1|2|3, "examples"?: [{ "title": string, "prompt": string }], "clarifications"?: [{ "question": string, "answer": string }] }`，成功返回 `{ "ok": true, "candidates": [{ "index", "prompt", "gaps": { "added": [], "changed": [], "removed": [] } }], "partial": boolean }`，失败返回 `{ "ok": false, "error": string }`。
+- `POST /dsh-prompt-optimizer/api/clarify`，请求体 `{ "prompt": string, "provider": string, "model": string, "effort"?: string, "taskType"?: string }` → `{ "ok": true, "questions": [string] }`。
 - `GET /dsh-prompt-optimizer/api/library` → `{ "ok": true, "items": [{ "id", "title", "prompt", "createdAt" }] }`，新存的排在前面。
 - `POST /dsh-prompt-optimizer/api/library`，请求体 `{ "prompt": string, "title"?: string }` → `{ "ok": true, "item": {...}, "items": [...], "duplicate": boolean }`；达到条数上限返回 409。
 - `POST /dsh-prompt-optimizer/api/library/delete`，请求体 `{ "id": string }` → `{ "ok": true, "items": [...], "removed": boolean }`。
@@ -54,7 +67,8 @@ dsh plugin --profile web add /path/to/dsh-prompt-optimizer
 ## 限制
 
 - 依赖宿主的 `llm` 服务；profile 没有可用的模型适配器时按钮会提示优化失败。
-- 单次请求上限：草稿 8000 字、请求体 64 KiB、输出 8192 tokens、总时长 120 秒。
+- 单次改写上限：草稿 8000 字、请求体 128 KiB、输出 8192 tokens、单候选 90 秒、整次请求 240 秒；多候选串行执行，耗时与费用按候选数递增。
 - 提示词库上限：200 条、单条 8000 字、标题 60 字；不支持重命名与搜索，标题由正文推导。
 - 保存与填入按全量文本处理，不保留草稿的历史版本，也不参与多设备同步。
-- 优化规则固定在内置系统提示中：围绕用户真正想要的结果澄清需求，不添加用户未提出的要求，不教授实现步骤，不留下占位符或待填内容，只输出提示词本身；当前不提供用户自定义规则。
+- 改写规则固定在内置系统提示中：保留原意、不虚构事实、不教实现、不留占位符；任务类型与深度只切换规则组合，不支持用户自定义规则。
+- 缺口清单由模型自报，属于说明性信息，不参与校验；插件不评估改写质量，替换与否由用户判断。

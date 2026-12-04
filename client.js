@@ -35,6 +35,13 @@ window.__ModuleLoader__.load({
     const LIBRARY_PATH = 'dsh-prompt-optimizer/api/library'
     const LIBRARY_DELETE_PATH = 'dsh-prompt-optimizer/api/library/delete'
 
+    /** Clarification route and the option space the panel exposes. */
+    const CLARIFY_PATH = 'dsh-prompt-optimizer/api/clarify'
+    const MAX_CANDIDATES = 3
+    const TASK_TYPES = ['general', 'writing', 'coding', 'analysis', 'agent']
+    const MODES = ['complete', 'polish']
+    const BUDGET_PRESETS = ['free', 'standard', 'tight']
+
     /** Height budget for the popover; it never covers the whole viewport. */
     const PANEL_WIDTH = 460
 
@@ -76,6 +83,40 @@ window.__ModuleLoader__.load({
         'panel.unknownError': '优化失败，请重试。',
         'tab.optimize': '优化',
         'tab.library': '已保存',
+        'options.task': '任务类型',
+        'options.task.general': '通用',
+        'options.task.writing': '写作',
+        'options.task.coding': '编码',
+        'options.task.analysis': '分析',
+        'options.task.agent': 'Agent',
+        'options.mode': '深度',
+        'options.mode.complete': '补全',
+        'options.mode.polish': '润色',
+        'options.budget': '长度',
+        'options.budget.free': '不限',
+        'options.budget.standard': '标准',
+        'options.budget.tight': '紧凑',
+        'options.ask': '先提问再改写',
+        'options.multi': '生成多个候选',
+        'options.examples': '参考已保存提示词',
+        'options.examplesDisabled': '提示词库为空，先保存几条再用',
+        'clarify.heading': '这几个问题的答案会改变改写结果',
+        'clarify.hint': '回答会直接写进提示词；留空表示跳过该问题。',
+        'clarify.placeholder': '用一句话回答',
+        'clarify.submit': '按回答改写',
+        'clarify.skip': '跳过，直接改写',
+        'clarify.loading': '正在整理关键问题…',
+        'clarify.failed': '提问失败：{error}',
+        'clarify.retry': '重新提问',
+        'candidate.tab': '候选 {index}',
+        'candidate.partial': '只生成出 {count} 个候选，其余已超时。',
+        'gaps.added': '补充',
+        'gaps.changed': '调整',
+        'gaps.removed': '删除',
+        'gaps.used': '参考了 {count} 条已保存提示词',
+        'budget.over': '超出预算 {count} 字',
+        'budget.compress': '压缩到预算',
+        'budget.compressing': '正在压缩…',
         'library.loading': '正在读取已保存的提示词…',
         'library.empty': '还没有保存的提示词。在“优化”页把草稿或优化结果保存到这里。',
         'library.chars': '{count} 字',
@@ -131,6 +172,40 @@ window.__ModuleLoader__.load({
         'panel.unknownError': 'Optimization failed. Please retry.',
         'tab.optimize': 'Optimize',
         'tab.library': 'Saved',
+        'options.task': 'Task',
+        'options.task.general': 'General',
+        'options.task.writing': 'Writing',
+        'options.task.coding': 'Coding',
+        'options.task.analysis': 'Analysis',
+        'options.task.agent': 'Agent',
+        'options.mode': 'Depth',
+        'options.mode.complete': 'Expand',
+        'options.mode.polish': 'Polish',
+        'options.budget': 'Length',
+        'options.budget.free': 'Free',
+        'options.budget.standard': 'Standard',
+        'options.budget.tight': 'Tight',
+        'options.ask': 'Ask first',
+        'options.multi': 'Multiple candidates',
+        'options.examples': 'Use saved prompts',
+        'options.examplesDisabled': 'The library is empty; save a prompt first',
+        'clarify.heading': 'These answers change the rewrite',
+        'clarify.hint': 'Answers are written into the prompt. Leave one blank to skip it.',
+        'clarify.placeholder': 'One-line answer',
+        'clarify.submit': 'Rewrite with answers',
+        'clarify.skip': 'Skip and rewrite',
+        'clarify.loading': 'Finding the questions that matter…',
+        'clarify.failed': 'Cannot ask: {error}',
+        'clarify.retry': 'Ask again',
+        'candidate.tab': 'Option {index}',
+        'candidate.partial': 'Only {count} candidates came back; the rest timed out.',
+        'gaps.added': 'Added',
+        'gaps.changed': 'Changed',
+        'gaps.removed': 'Removed',
+        'gaps.used': 'Used {count} saved prompts as reference',
+        'budget.over': '{count} chars over budget',
+        'budget.compress': 'Compress to budget',
+        'budget.compressing': 'Compressing…',
         'library.loading': 'Reading saved prompts…',
         'library.empty': 'No saved prompts yet. Save a draft or a result from the Optimize tab.',
         'library.chars': '{count} chars',
@@ -248,6 +323,32 @@ window.__ModuleLoader__.load({
 .dsh-po-confirm{display:flex;flex-direction:column;gap:5px;padding:7px 9px;border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.16));border-radius:9px;background:var(--dsw-alias-bg-overlay,var(--dsw-alias-bg-layer-1,#fff))}
 .dsh-po-confirm-text{color:var(--dsw-alias-label-secondary,#5f6368);font-size:12px;line-height:18px;overflow-wrap:anywhere}
 .dsh-po-save-note{padding:0 16px 2px;color:var(--dsw-alias-label-tertiary,#8a8f98);font-size:12px;line-height:18px;overflow-wrap:anywhere}
+.dsh-po-options{display:flex;flex-direction:column;gap:6px;padding:2px 16px 10px}
+.dsh-po-options-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.dsh-po-field-narrow{flex:0 1 96px}
+.dsh-po-checks{gap:12px}
+.dsh-po-check{display:inline-flex;align-items:center;gap:5px;color:var(--dsw-alias-label-secondary,#5f6368);font-size:12px;line-height:18px;cursor:pointer}
+.dsh-po-check input{margin:0;accent-color:var(--dsw-alias-brand-primary,#4c7dfa);cursor:pointer}
+.dsh-po-check input:disabled{cursor:default}
+.dsh-po-cands{display:flex;align-items:center;gap:4px;flex-wrap:wrap;padding:2px 0 4px}
+.dsh-po-cand{box-sizing:border-box;height:24px;padding:0 10px;border:1px solid var(--dsw-alias-border-l1,rgba(0,0,0,.12));border-radius:999px;background:transparent;color:var(--dsw-alias-label-secondary,#5f6368);font-family:inherit;font-size:12px;line-height:18px;cursor:pointer}
+.dsh-po-cand:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.05));color:var(--dsw-alias-label-primary,#111)}
+.dsh-po-cand[aria-selected=true]{border-color:transparent;background:var(--dsw-alias-button-info-fill,#4c7dfa);color:#fff}
+.dsh-po-cand:focus-visible{outline:none;box-shadow:0 0 0 2px var(--dsw-focus-ring-color,var(--dsw-alias-brand-primary,#4c7dfa))}
+.dsh-po-gaps{display:flex;flex-direction:column;gap:3px;padding:2px 0 6px}
+.dsh-po-gaprow{display:flex;align-items:baseline;gap:6px;font-size:12px;line-height:18px}
+.dsh-po-gaptag{flex:none;padding:0 6px;border-radius:6px;background:var(--dsw-alias-bg-layer-2,rgba(0,0,0,.04));color:var(--dsw-alias-label-tertiary,#8a8f98);font-size:11px;line-height:17px}
+.dsh-po-gapitems{color:var(--dsw-alias-label-secondary,#5f6368);overflow-wrap:anywhere}
+.dsh-po-hint{padding:2px 0 4px;color:var(--dsw-alias-label-tertiary,#8a8f98);font-size:12px;line-height:18px}
+.dsh-po-budget{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:2px 0 8px;color:var(--dsw-alias-label-tertiary,#8a8f98);font-size:12px;line-height:18px}
+.dsh-po-clarify{display:flex;flex-direction:column;gap:8px;padding:6px 0 10px}
+.dsh-po-clarify-head{margin:0;color:var(--dsw-alias-label-primary,#111);font-size:13px;font-weight:600;line-height:19px}
+.dsh-po-clarify-hint{margin:0;color:var(--dsw-alias-label-tertiary,#8a8f98);font-size:12px;line-height:18px}
+.dsh-po-question{display:flex;flex-direction:column;gap:4px;padding:6px 0 0}
+.dsh-po-question-text{color:var(--dsw-alias-label-secondary,#5f6368);font-size:12px;line-height:18px;overflow-wrap:anywhere}
+.dsh-po-input{box-sizing:border-box;width:100%;height:28px;padding:0 9px;border:1px solid var(--dsw-alias-border-l1,rgba(0,0,0,.12));border-radius:8px;background:var(--dsw-alias-bg-layer-2,rgba(0,0,0,.03));color:var(--dsw-alias-label-primary,#111);font-family:inherit;font-size:13px;line-height:20px;outline:none}
+.dsh-po-input::placeholder{color:var(--dsw-alias-label-tertiary,#8a8f98)}
+.dsh-po-input:focus{border-color:var(--dsw-focus-ring-color,var(--dsw-alias-brand-primary,#4c7dfa))}
 `
 
     /**
@@ -352,6 +453,60 @@ window.__ModuleLoader__.load({
       } catch (error) {
         return ''
       }
+    }
+
+    /**
+     * Character-bigram Jaccard similarity. Cheap, language-agnostic, and good
+     * enough to pick two writing references out of a few hundred prompts.
+     * @param {string} left - first text.
+     * @param {string} right - second text.
+     * @returns {number} similarity in [0, 1].
+     */
+    function similarity(left, right) {
+      const grams = (text) => {
+        const flat = text.replace(/\s+/gu, '')
+        const set = new Set()
+        for (let index = 0; index + 1 < flat.length; index += 1) set.add(flat.slice(index, index + 2))
+        return set
+      }
+      const a = grams(left)
+      const b = grams(right)
+      if (a.size === 0 || b.size === 0) return 0
+      let shared = 0
+      for (const gram of a) if (b.has(gram)) shared += 1
+      return shared / (a.size + b.size - shared)
+    }
+
+    /**
+     * Pick the saved prompts that read most like the current draft.
+     * @param {string} draft - composer draft or edited result.
+     * @param {ReadonlyArray<{ title?: string, prompt?: string }>} library - saved entries.
+     * @param {number} limit - how many to return.
+     * @returns {Array<{ title: string, prompt: string }>} references, most similar first.
+     */
+    function pickReferences(draft, library, limit) {
+      const scored = []
+      for (const item of library) {
+        const text = typeof item.prompt === 'string' ? item.prompt : ''
+        if (text.trim() === '' || text.trim() === draft.trim()) continue
+        const score = similarity(draft, text)
+        if (score < 0.12) continue
+        scored.push({ score, title: typeof item.title === 'string' ? item.title : '', prompt: text })
+      }
+      scored.sort((a, b) => b.score - a.score)
+      return scored.slice(0, limit).map((item) => ({ title: item.title, prompt: item.prompt }))
+    }
+
+    /**
+     * Turn a length preset into a character budget for the rewrite.
+     * @param {string} preset - free | standard | tight.
+     * @param {number} draftLength - current draft length.
+     * @returns {number | undefined} budget in characters, or undefined for free.
+     */
+    function budgetFor(preset, draftLength) {
+      if (preset === 'tight') return Math.min(MAX_PROMPT_CHARS, Math.max(240, Math.round(draftLength * 1.2)))
+      if (preset === 'standard') return Math.min(MAX_PROMPT_CHARS, Math.max(400, Math.round(draftLength * 2.4)))
+      return undefined
     }
 
     /**
@@ -619,6 +774,28 @@ window.__ModuleLoader__.load({
       const librarySeqRef = useRef(0)
       const saveTimerRef = useRef(null)
 
+      // Rewrite options. They only affect the next request; nothing here is
+      // persisted, so a fresh panel starts from the same defaults.
+      const [taskType, setTaskType] = useState('general')
+      const [mode, setMode] = useState('complete')
+      const [budgetPreset, setBudgetPreset] = useState('standard')
+      const [askFirst, setAskFirst] = useState(false)
+      const [multiCandidate, setMultiCandidate] = useState(false)
+      const [useExamples, setUseExamples] = useState(false)
+
+      // Candidates are the single source of truth for the result text; the
+      // editor edits the active one and writes back on every keystroke.
+      const [candidates, setCandidates] = useState([])
+      const [activeCandidate, setActiveCandidate] = useState(0)
+      const [partial, setPartial] = useState(false)
+      const [compressing, setCompressing] = useState(false)
+
+      // Clarification round: questions, per-question answers, and its state.
+      const [clarifyState, setClarifyState] = useState('ready')
+      const [clarifyQuestions, setClarifyQuestions] = useState([])
+      const [clarifyAnswers, setClarifyAnswers] = useState([])
+      const [clarifyError, setClarifyError] = useState('')
+
       const modelOptions = flattenModels(modelState.groups)
       const currentInfo = describeSelection(modelState)
       const effectiveSelection =
@@ -682,6 +859,13 @@ window.__ModuleLoader__.load({
         setPendingDelete('')
         setSaveState('idle')
         setSaveNote('')
+        setCandidates([])
+        setActiveCandidate(0)
+        setPartial(false)
+        setCompressing(false)
+        setClarifyQuestions([])
+        setClarifyAnswers([])
+        setClarifyError('')
         if (saveTimerRef.current !== null) {
           window.clearTimeout(saveTimerRef.current)
           saveTimerRef.current = null
@@ -756,7 +940,8 @@ window.__ModuleLoader__.load({
       }, [t])
 
       const runOptimize = useCallback(
-        (prompt, selection, modelName, effortName) => {
+        (prompt, selection, modelName, effortName, settings) => {
+          const options = settings === undefined ? {} : settings
           const seq = seqRef.current + 1
           seqRef.current = seq
           lastPromptRef.current = prompt
@@ -769,11 +954,26 @@ window.__ModuleLoader__.load({
           setNotice(null)
           setEdited('')
           setErrorText('')
+          setCandidates([])
+          setActiveCandidate(0)
+          setPartial(false)
           setMeta({ modelName, effortName, before: prompt.length })
           place()
 
-          const body = { prompt, provider: selection.provider, model: selection.model }
+          const body = {
+            prompt,
+            provider: selection.provider,
+            model: selection.model,
+            taskType: options.taskType === undefined ? taskType : options.taskType,
+            mode: options.mode === undefined ? mode : options.mode,
+            candidates: options.candidates === undefined ? 1 : options.candidates,
+          }
           if (selection.reasoningEffort !== undefined) body.effort = selection.reasoningEffort
+          if (options.budget !== undefined) body.budget = options.budget
+          if (Array.isArray(options.references) && options.references.length > 0) body.examples = options.references
+          if (Array.isArray(options.clarifications) && options.clarifications.length > 0) {
+            body.clarifications = options.clarifications
+          }
 
           fetch(hostUrl(OPTIMIZE_PATH), {
             method: 'POST',
@@ -789,8 +989,21 @@ window.__ModuleLoader__.load({
                 data = null
               }
               if (seq !== seqRef.current) return
-              if (response.ok && data !== null && data.ok === true && typeof data.prompt === 'string') {
-                setEdited(data.prompt)
+              if (response.ok && data !== null && data.ok === true) {
+                const items = []
+                const list = Array.isArray(data.candidates) ? data.candidates : []
+                for (const entry of list) {
+                  if (entry === null || typeof entry !== 'object') continue
+                  const text = typeof entry.prompt === 'string' ? entry.prompt : ''
+                  if (text.trim() === '') continue
+                  const gaps = entry.gaps !== null && typeof entry.gaps === 'object' ? entry.gaps : {}
+                  items.push({ text, gaps })
+                }
+                if (items.length === 0) throw new Error(t('panel.unknownError'))
+                setCandidates(items)
+                setActiveCandidate(0)
+                setEdited(items[0].text)
+                setPartial(data.partial === true)
                 setPhase('success')
                 return
               }
@@ -814,7 +1027,7 @@ window.__ModuleLoader__.load({
               setPhase('error')
             })
         },
-        [place, t],
+        [place, t, taskType, mode],
       )
 
       const openNotice = useCallback(
@@ -846,7 +1059,7 @@ window.__ModuleLoader__.load({
       // session model the panel must ask first, but once the user confirms, the
       // first catalog row is a valid default.
       const begin = useCallback(
-        (prompt, allowDefault) => {
+        (prompt, allowDefault, extra) => {
           if (typeof prompt !== 'string' || prompt.trim() === '') {
             openNotice('empty')
             return
@@ -869,10 +1082,106 @@ window.__ModuleLoader__.load({
             openNotice('modelUnavailable')
             return
           }
-          runOptimize(prompt, info.selection, info.modelName, info.effortName)
+          // References come from the local library copy, so picking them costs
+          // nothing and stays available offline.
+          const references = useExamples ? pickReferences(prompt, library, 2) : []
+          runOptimize(prompt, info.selection, info.modelName, info.effortName, {
+            taskType,
+            mode,
+            budget: budgetFor(budgetPreset, prompt.length),
+            candidates: multiCandidate ? MAX_CANDIDATES : 1,
+            references,
+            clarifications: extra !== undefined && Array.isArray(extra.clarifications) ? extra.clarifications : [],
+          })
         },
-        [choice, resolveLive, openNotice, openReady, runOptimize],
+        [choice, resolveLive, openNotice, openReady, runOptimize, taskType, mode, budgetPreset, multiCandidate, useExamples, library],
       )
+
+      /**
+       * Ask the clarifying questions for one draft and hold them in the panel.
+       * @param {string} prompt - draft to clarify.
+       */
+      const startClarify = useCallback(
+        (prompt) => {
+          if (typeof prompt !== 'string' || prompt.trim() === '') {
+            openNotice('empty')
+            return
+          }
+          if (prompt.length > MAX_PROMPT_CHARS) {
+            openNotice('tooLong')
+            return
+          }
+          const live = resolveLive()
+          const liveOptions = flattenModels(live.state.groups)
+          let info = describeSelection(live.state, choice === null ? undefined : choice)
+          if (info === null && liveOptions.length > 0) {
+            info = describeSelection(live.state, selectionFromOption(liveOptions[0]))
+          }
+          if (info === null) {
+            openReady()
+            return
+          }
+          const seq = seqRef.current + 1
+          seqRef.current = seq
+          lastPromptRef.current = prompt
+          setOpen(true)
+          setPhase('clarify')
+          setClarifyState('loading')
+          setClarifyQuestions([])
+          setClarifyAnswers([])
+          setClarifyError('')
+          setMeta({ modelName: info.modelName, effortName: info.effortName, before: prompt.length })
+          place()
+
+          const body = { prompt, provider: info.selection.provider, model: info.selection.model, taskType }
+          if (info.selection.reasoningEffort !== undefined) body.effort = info.selection.reasoningEffort
+          hostRequest(CLARIFY_PATH, { method: 'POST', body })
+            .then((data) => {
+              if (seq !== seqRef.current) return
+              const questions = Array.isArray(data.questions)
+                ? data.questions.filter((question) => typeof question === 'string' && question.trim() !== '')
+                : []
+              if (questions.length === 0) throw new Error(t('panel.unknownError'))
+              setClarifyQuestions(questions)
+              setClarifyAnswers(questions.map(() => ''))
+              setClarifyState('ready')
+            })
+            .catch((error) => {
+              if (seq !== seqRef.current) return
+              setClarifyError(describeError(error, t))
+              setClarifyState('error')
+            })
+        },
+        [choice, resolveLive, openNotice, openReady, place, taskType, t],
+      )
+
+      const answerClarify = useCallback(
+        (index, value) => {
+          setClarifyAnswers((previous) => previous.map((answer, position) => (position === index ? value : answer)))
+        },
+        [],
+      )
+
+      const submitClarify = useCallback(
+        () => {
+          const answers = []
+          for (let index = 0; index < clarifyQuestions.length; index += 1) {
+            const answer = typeof clarifyAnswers[index] === 'string' ? clarifyAnswers[index].trim() : ''
+            if (answer === '') continue
+            answers.push({ question: clarifyQuestions[index], answer })
+          }
+          begin(lastPromptRef.current, false, { clarifications: answers })
+        },
+        [begin, clarifyAnswers, clarifyQuestions],
+      )
+
+      const skipClarify = useCallback(() => {
+        begin(lastPromptRef.current, false, { clarifications: [] })
+      }, [begin])
+
+      const retryClarify = useCallback(() => {
+        startClarify(lastPromptRef.current)
+      }, [startClarify])
 
       const draftText = typeof draft === 'string' ? draft : ''
       const draftIssue =
@@ -1031,6 +1340,54 @@ window.__ModuleLoader__.load({
         close(true)
       }, [phase, edited, inputActions, close])
 
+      /** Switch the visible candidate; edits already live in the array. */
+      const selectCandidate = useCallback(
+        (index) => {
+          if (index === activeCandidate) return
+          const target = candidates[index]
+          if (target === undefined) return
+          setActiveCandidate(index)
+          setEdited(target.text)
+        },
+        [activeCandidate, candidates],
+      )
+
+      // The only post-processing step: shrink an over-budget candidate without
+      // adding requirements, so the result stays comparable to the draft.
+      const compressCurrent = useCallback(() => {
+        const text = edited.trim()
+        if (text === '' || compressing) return
+        const live = resolveLive()
+        const info = describeSelection(live.state, choice === null ? undefined : choice)
+        if (info === null) return
+        const base = meta === null ? text.length : Math.max(text.length, meta.before)
+        const target = budgetFor(budgetPreset, base)
+        if (target === undefined) return
+        setCompressing(true)
+        setSaveNote('')
+        const body = {
+          prompt: text,
+          provider: info.selection.provider,
+          model: info.selection.model,
+          mode: 'compress',
+          budget: target,
+          candidates: 1,
+        }
+        if (info.selection.reasoningEffort !== undefined) body.effort = info.selection.reasoningEffort
+        hostRequest(OPTIMIZE_PATH, { method: 'POST', body })
+          .then((data) => {
+            const list = Array.isArray(data.candidates) ? data.candidates : []
+            const first = list.length > 0 && typeof list[0].prompt === 'string' ? list[0].prompt.trim() : ''
+            if (first === '') throw new Error(t('panel.unknownError'))
+            setEdited(first)
+            setCandidates((previous) => previous.map((item, position) => (position === activeCandidate ? { ...item, text: first } : item)))
+          })
+          .catch((error) => {
+            setSaveNote(t('save.failed', { error: describeError(error, t) }))
+          })
+          .finally(() => setCompressing(false))
+      }, [edited, compressing, resolveLive, choice, budgetPreset, meta, activeCandidate, t])
+
       // Anchor, outside-dismiss, Escape handling, and layout tracking while open.
       useEffect(() => {
         if (!open) return undefined
@@ -1186,6 +1543,91 @@ window.__ModuleLoader__.load({
         )
       }
 
+      // Options apply to the next request only; they stay visible on the result
+      // view so a second pass can be tuned without reopening the panel.
+      let settingsBlock = null
+      if (open && (phase === 'ready' || phase === 'success') && modelOptions.length > 0) {
+        settingsBlock = h(
+          'div',
+          { className: 'dsh-po-options' },
+          h(
+            'div',
+            { className: 'dsh-po-options-row' },
+            h(
+              'label',
+              { className: 'dsh-po-field' },
+              h('span', { className: 'dsh-po-field-label' }, t('options.task')),
+              h(
+                'select',
+                {
+                  className: 'dsh-po-select',
+                  value: taskType,
+                  'aria-label': t('options.task'),
+                  onChange: (event) => setTaskType(event.target.value),
+                },
+                TASK_TYPES.map((value) => h('option', { key: value, value }, t('options.task.' + value))),
+              ),
+            ),
+            h(
+              'label',
+              { className: 'dsh-po-field dsh-po-field-narrow' },
+              h('span', { className: 'dsh-po-field-label' }, t('options.mode')),
+              h(
+                'select',
+                {
+                  className: 'dsh-po-select',
+                  value: mode,
+                  'aria-label': t('options.mode'),
+                  onChange: (event) => setMode(event.target.value),
+                },
+                MODES.map((value) => h('option', { key: value, value }, t('options.mode.' + value))),
+              ),
+            ),
+            h(
+              'label',
+              { className: 'dsh-po-field dsh-po-field-narrow' },
+              h('span', { className: 'dsh-po-field-label' }, t('options.budget')),
+              h(
+                'select',
+                {
+                  className: 'dsh-po-select',
+                  value: budgetPreset,
+                  'aria-label': t('options.budget'),
+                  onChange: (event) => setBudgetPreset(event.target.value),
+                },
+                BUDGET_PRESETS.map((value) => h('option', { key: value, value }, t('options.budget.' + value))),
+              ),
+            ),
+          ),
+          h(
+            'div',
+            { className: 'dsh-po-options-row dsh-po-checks' },
+            h(
+              'label',
+              { className: 'dsh-po-check' },
+              h('input', { type: 'checkbox', checked: askFirst, onChange: (event) => setAskFirst(event.target.checked) }),
+              h('span', null, t('options.ask')),
+            ),
+            h(
+              'label',
+              { className: 'dsh-po-check' },
+              h('input', { type: 'checkbox', checked: multiCandidate, onChange: (event) => setMultiCandidate(event.target.checked) }),
+              h('span', null, t('options.multi')),
+            ),
+            h(
+              'label',
+              { className: 'dsh-po-check', title: library.length === 0 ? t('options.examplesDisabled') : undefined },
+              h('input', {
+                type: 'checkbox',
+                checked: useExamples,
+                disabled: library.length === 0,
+                onChange: (event) => setUseExamples(event.target.checked),
+              }),
+              h('span', null, t('options.examples')),
+            ),
+          ),
+        )
+      }
       let body = null
       if (phase === 'loading') {
         body = h(
@@ -1195,9 +1637,52 @@ window.__ModuleLoader__.load({
           h('span', null, t('panel.loading')),
         )
       } else if (phase === 'success') {
+        const active = candidates[activeCandidate]
+        const gaps = active !== undefined && active.gaps !== null && typeof active.gaps === 'object' ? active.gaps : {}
+        const gapRows = []
+        for (const pair of [
+          ['added', t('gaps.added')],
+          ['changed', t('gaps.changed')],
+          ['removed', t('gaps.removed')],
+        ]) {
+          const list = Array.isArray(gaps[pair[0]]) ? gaps[pair[0]] : []
+          if (list.length === 0) continue
+          gapRows.push(
+            h(
+              'div',
+              { key: pair[0], className: 'dsh-po-gaprow' },
+              h('span', { className: 'dsh-po-gaptag' }, pair[1]),
+              h('span', { className: 'dsh-po-gapitems' }, list.join('、')),
+            ),
+          )
+        }
+        const budget = budgetFor(budgetPreset, meta === null ? edited.length : meta.before)
+        const over = budget !== undefined && edited.length > budget
         body = h(
           'div',
           { className: 'dsh-po-result' },
+          candidates.length > 1
+            ? h(
+                'div',
+                { className: 'dsh-po-cands', role: 'tablist' },
+                candidates.map((item, index) =>
+                  h(
+                    'button',
+                    {
+                      key: String(index),
+                      type: 'button',
+                      role: 'tab',
+                      className: 'dsh-po-cand',
+                      'aria-selected': index === activeCandidate,
+                      onClick: () => selectCandidate(index),
+                    },
+                    t('candidate.tab', { index: index + 1 }),
+                  ),
+                ),
+              )
+            : null,
+          partial ? h('div', { className: 'dsh-po-hint' }, t('candidate.partial', { count: candidates.length })) : null,
+          gapRows.length > 0 ? h('div', { className: 'dsh-po-gaps' }, gapRows) : null,
           h('textarea', {
             ref: editorRef,
             className: 'dsh-po-editor',
@@ -1205,13 +1690,31 @@ window.__ModuleLoader__.load({
             maxLength: MAX_PROMPT_CHARS,
             spellCheck: false,
             'aria-label': t('panel.editorLabel'),
-            onChange: (event) => setEdited(event.target.value),
+            onChange: (event) => {
+              const value = event.target.value
+              setEdited(value)
+              setCandidates((previous) =>
+                previous.map((item, position) => (position === activeCandidate ? { ...item, text: value } : item)),
+              )
+            },
           }),
           h(
             'div',
             { className: 'dsh-po-counts' },
             t('panel.counts', { before: meta.before, after: edited.length }) + ' · ' + t('panel.editHint'),
           ),
+          over
+            ? h(
+                'div',
+                { className: 'dsh-po-budget' },
+                h('span', null, t('budget.over', { count: edited.length - budget })),
+                h(
+                  'button',
+                  { type: 'button', className: 'dsh-po-mini', disabled: compressing, onClick: compressCurrent },
+                  compressing ? t('budget.compressing') : t('budget.compress'),
+                ),
+              )
+            : null,
         )
       } else if (phase === 'ready') {
         let readyText
@@ -1236,6 +1739,47 @@ window.__ModuleLoader__.load({
             ? h('span', { className: 'dsh-po-counts' }, t('panel.draftCounts', { count: draftText.length }))
             : null,
         )
+      } else if (phase === 'clarify') {
+        if (clarifyState === 'loading') {
+          body = h(
+            'div',
+            { className: 'dsh-po-state' },
+            h('span', { className: 'dsh-po-spinner dsh-po-spinner-lg' }),
+            h('span', null, t('clarify.loading')),
+          )
+        } else if (clarifyState === 'error') {
+          body = h(
+            'div',
+            { className: 'dsh-po-state dsh-po-state-error' },
+            h(
+              'div',
+              { className: 'dsh-po-error' },
+              h('strong', null, t('panel.errorTitle')),
+              h('span', null, clarifyError),
+            ),
+          )
+        } else {
+          body = h(
+            'div',
+            { className: 'dsh-po-clarify' },
+            h('p', { className: 'dsh-po-clarify-head' }, t('clarify.heading')),
+            h('p', { className: 'dsh-po-clarify-hint' }, t('clarify.hint')),
+            clarifyQuestions.map((question, index) =>
+              h(
+                'label',
+                { key: String(index), className: 'dsh-po-question' },
+                h('span', { className: 'dsh-po-question-text' }, question),
+                h('input', {
+                  className: 'dsh-po-input',
+                  type: 'text',
+                  value: typeof clarifyAnswers[index] === 'string' ? clarifyAnswers[index] : '',
+                  placeholder: t('clarify.placeholder'),
+                  onChange: (event) => answerClarify(index, event.target.value),
+                }),
+              ),
+            ),
+          )
+        }
       } else if (phase === 'error') {
         body = h(
           'div',
@@ -1335,11 +1879,33 @@ window.__ModuleLoader__.load({
               type: 'button',
               className: 'dsh-po-primary',
               disabled: effectiveSelection === null || draftIssue !== null,
-              onClick: () => begin(draftText, true),
+              onClick: () => (askFirst ? startClarify(draftText) : begin(draftText, true, { clarifications: [] })),
             },
             t('panel.start'),
           ),
         )
+      } else if (phase === 'clarify') {
+        if (clarifyState === 'loading') {
+          foot = h(
+            'div',
+            { className: 'dsh-po-foot' },
+            h('button', { type: 'button', className: 'dsh-po-ghost', onClick: () => close(true) }, t('panel.cancel')),
+          )
+        } else if (clarifyState === 'error') {
+          foot = h(
+            'div',
+            { className: 'dsh-po-foot' },
+            h('button', { type: 'button', className: 'dsh-po-ghost', onClick: () => close(true) }, t('panel.close')),
+            h('button', { type: 'button', className: 'dsh-po-primary', onClick: retryClarify }, t('clarify.retry')),
+          )
+        } else {
+          foot = h(
+            'div',
+            { className: 'dsh-po-foot dsh-po-foot-split' },
+            h('button', { type: 'button', className: 'dsh-po-ghost', onClick: skipClarify }, t('clarify.skip')),
+            h('button', { type: 'button', className: 'dsh-po-primary', onClick: submitClarify }, t('clarify.submit')),
+          )
+        }
       } else if (phase === 'error') {
         foot = h(
           'div',
@@ -1559,6 +2125,7 @@ window.__ModuleLoader__.load({
                   ? h('div', { className: 'dsh-po-using' }, t('panel.using', { model: modelText }))
                   : null,
                 view === 'optimize' ? picker : null,
+                view === 'optimize' ? settingsBlock : null,
                 h('div', { className: 'dsh-po-body' }, panelBody),
                 noteLine,
                 panelFoot,

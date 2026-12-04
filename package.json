@@ -1,7 +1,7 @@
 {
   "name": "dsh-prompt-optimizer",
-  "version": "0.2.0",
-  "description": "Prompt optimization and a saved prompt library in the DSH composer: rewrite the draft with the selected model, keep the results, and insert saved prompts back into the input.",
+  "version": "0.3.0",
+  "description": "Prompt optimization in the DSH composer: rewrite the draft with the selected model, task type and depth, show what changed, offer clarification questions and multiple candidates, and keep a saved prompt library.",
   "private": true,
   "type": "module",
   "main": "index.js",
