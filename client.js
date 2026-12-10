@@ -25,9 +25,6 @@ window.__ModuleLoader__.load({
     /** Locale namespace owned by this plugin. */
     const NS = 'promptOptimizer'
 
-    /** Matches the host-side limit so both halves refuse the same drafts. */
-    const MAX_PROMPT_CHARS = 8000
-
     /** Route below the page root, served by the host half. */
     const OPTIMIZE_PATH = 'dsh-prompt-optimizer/api/optimize'
 
@@ -38,6 +35,8 @@ window.__ModuleLoader__.load({
     /** Clarification route and the option space the panel exposes. */
     const CLARIFY_PATH = 'dsh-prompt-optimizer/api/clarify'
     const MAX_CANDIDATES = 3
+    const EXAMPLE_CHARS = 1800
+    const MIN_SIMILARITY = 0.2
     const TASK_TYPES = ['general', 'writing', 'coding', 'analysis', 'agent']
     const MODES = ['complete', 'polish']
     const BUDGET_PRESETS = ['free', 'standard', 'tight']
@@ -57,17 +56,14 @@ window.__ModuleLoader__.load({
         'panel.modelLabel': '模型',
         'panel.effortLabel': '强度',
         'panel.start': '开始优化',
-        'panel.pickModelHint': '选择本次优化使用的模型，不会改动右侧选择。',
         'panel.readyHint': '确认草稿后点“开始优化”；需要时先选择模型与强度。',
         'panel.draftCounts': '当前草稿 {count} 字',
         'panel.modelError': '无法读取模型列表：{error}',
         'panel.modelRetry': '重新读取',
-        'panel.noChoice': '请选择一个模型后开始优化。',
         'panel.defaultEffort': '默认',
         'panel.loading': '正在优化提示词…',
         'panel.empty': '输入框为空。请先填写需要优化的提示词。',
-        'panel.tooLong': '提示词超过 {max} 字上限，请精简后再试。',
-        'panel.noModel': '尚未选择模型。请先在右侧选择模型后再试。',
+        'panel.long': '长稿会分段处理，可能需要多次模型调用。',
         'panel.modelLoading': '正在读取模型信息，请稍后再试。',
         'panel.modelUnavailable': '当前模型不可用，请在右侧重新选择模型。',
         'panel.errorTitle': '优化失败',
@@ -101,19 +97,26 @@ window.__ModuleLoader__.load({
         'options.examples': '参考已保存提示词',
         'options.examplesDisabled': '提示词库为空，先保存几条再用',
         'clarify.heading': '这几个问题的答案会改变改写结果',
-        'clarify.hint': '回答会直接写进提示词；留空表示跳过该问题。',
+        'clarify.hint': '回答会作为改写依据，留空可跳过。',
         'clarify.placeholder': '用一句话回答',
         'clarify.submit': '按回答改写',
         'clarify.skip': '跳过，直接改写',
         'clarify.loading': '正在整理关键问题…',
-        'clarify.failed': '提问失败：{error}',
         'clarify.retry': '重新提问',
-        'candidate.tab': '候选 {index}',
-        'candidate.partial': '只生成出 {count} 个候选，其余已超时。',
+        'clarify.none': '草稿已清楚，无需追问。',
+        'candidate.0': '精炼直给',
+        'candidate.1': '边界与验收',
+        'candidate.2': '目标驱动',
+        'budget.failed': '压缩失败：{error}',
+        'gaps.none': '没有找到足够相似的参考。',
+        'library.rename': '修改标题',
+        'save.title': '标题（选填）',
+        'save.auto': '留空使用正文首行，最多 60 字',
+        'candidate.partial': '已生成 {count} 个候选，其余超时或生成失败。',
         'gaps.added': '补充',
         'gaps.changed': '调整',
         'gaps.removed': '删除',
-        'gaps.used': '参考了 {count} 条已保存提示词',
+        'gaps.used': '已向模型提供 {count} 条参考提示词',
         'budget.over': '超出预算 {count} 字',
         'budget.compress': '压缩到预算',
         'budget.compressing': '正在压缩…',
@@ -134,7 +137,7 @@ window.__ModuleLoader__.load({
         'save.saving': '保存中',
         'save.done': '已保存',
         'save.failed': '保存失败：{error}',
-        'save.duplicate': '这条提示词已经保存过了。',
+        'save.duplicate': '这条提示词已保存。可在“已保存”页修改标题。',
       },
       en: {
         'button.label': 'Optimize prompt',
@@ -146,17 +149,14 @@ window.__ModuleLoader__.load({
         'panel.modelLabel': 'Model',
         'panel.effortLabel': 'Effort',
         'panel.start': 'Optimize',
-        'panel.pickModelHint': 'Pick the model for this run. The selection on the right stays unchanged.',
         'panel.readyHint': 'Review the draft, then start. Pick the model and effort first if needed.',
         'panel.draftCounts': '{count} characters in the draft',
         'panel.modelError': 'Cannot read the model list: {error}',
         'panel.modelRetry': 'Reload models',
-        'panel.noChoice': 'Pick a model to start.',
         'panel.defaultEffort': 'Default',
         'panel.loading': 'Optimizing the prompt…',
         'panel.empty': 'The composer is empty. Write a draft first.',
-        'panel.tooLong': 'The draft exceeds {max} characters. Shorten it and retry.',
-        'panel.noModel': 'No model is selected yet. Choose one on the right first.',
+        'panel.long': 'Long drafts are processed in sections and may require several calls.',
         'panel.modelLoading': 'The model catalog is still loading. Try again in a moment.',
         'panel.modelUnavailable': 'The current model is unavailable. Choose another one on the right.',
         'panel.errorTitle': 'Optimization failed',
@@ -190,19 +190,26 @@ window.__ModuleLoader__.load({
         'options.examples': 'Use saved prompts',
         'options.examplesDisabled': 'The library is empty; save a prompt first',
         'clarify.heading': 'These answers change the rewrite',
-        'clarify.hint': 'Answers are written into the prompt. Leave one blank to skip it.',
+        'clarify.hint': 'Answers guide the rewrite. Leave a field blank to skip it.',
         'clarify.placeholder': 'One-line answer',
         'clarify.submit': 'Rewrite with answers',
         'clarify.skip': 'Skip and rewrite',
         'clarify.loading': 'Finding the questions that matter…',
-        'clarify.failed': 'Cannot ask: {error}',
         'clarify.retry': 'Ask again',
-        'candidate.tab': 'Option {index}',
-        'candidate.partial': 'Only {count} candidates came back; the rest timed out.',
+        'clarify.none': 'The draft is clear. No questions needed.',
+        'candidate.0': 'Concise',
+        'candidate.1': 'Scope & acceptance',
+        'candidate.2': 'Goal-driven',
+        'budget.failed': 'Compression failed: {error}',
+        'gaps.none': 'No close matches in your library.',
+        'library.rename': 'Rename',
+        'save.title': 'Title (optional)',
+        'save.auto': 'First line by default, up to 60 characters',
+        'candidate.partial': 'Only {count} candidates came back; the rest failed or timed out.',
         'gaps.added': 'Added',
         'gaps.changed': 'Changed',
         'gaps.removed': 'Removed',
-        'gaps.used': 'Used {count} saved prompts as reference',
+        'gaps.used': 'Sent {count} saved prompts as references',
         'budget.over': '{count} chars over budget',
         'budget.compress': 'Compress to budget',
         'budget.compressing': 'Compressing…',
@@ -223,7 +230,7 @@ window.__ModuleLoader__.load({
         'save.saving': 'Saving',
         'save.done': 'Saved',
         'save.failed': 'Cannot save: {error}',
-        'save.duplicate': 'This prompt is already saved.',
+        'save.duplicate': 'Already saved. Rename it in the Saved tab.',
       },
     }
 
@@ -285,6 +292,10 @@ window.__ModuleLoader__.load({
 .dsh-po-error{display:flex;flex-direction:column;gap:4px;align-items:flex-start;background:var(--dsw-alias-interactive-bg-hover-danger,rgba(214,54,54,.08));color:var(--dsw-alias-state-error-primary,#c03434);border-radius:10px;padding:9px 11px;width:100%;box-sizing:border-box}
 .dsh-po-error strong{font-weight:600}
 .dsh-po-error span{overflow-wrap:anywhere}
+.dsh-po-title-edit{display:flex;flex-direction:column;gap:6px;padding:8px 0 12px}
+.dsh-po-title-edit label{display:flex;flex-direction:column;gap:4px}
+.dsh-po-title-edit .dsh-po-item-actions{justify-content:flex-end}
+.dsh-po-foot,.dsh-po-foot-group{flex-wrap:wrap}
 .dsh-po-foot{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:12px 16px 14px}
 .dsh-po-foot-split{justify-content:space-between}
 .dsh-po-foot-group{display:flex;align-items:center;gap:8px}
@@ -380,30 +391,18 @@ window.__ModuleLoader__.load({
     /**
      * Call one of this plugin's host routes and unwrap the JSON envelope.
      * @param {string} path - path relative to the page base.
-     * @param {{ method?: string, body?: unknown }} [options] - request options.
-     * @returns {Promise<object>} the parsed response body.
+     * @param {{ method?: string, body?: unknown, signal?: AbortSignal }} options
      */
-    async function hostRequest(path, options) {
-      const init = { method: options !== undefined && options.method !== undefined ? options.method : 'GET' }
-      if (options !== undefined && options.body !== undefined) {
+    async function hostRequest(path, { method = 'GET', body, signal } = {}) {
+      const init = { method, signal }
+      if (body !== undefined) {
         init.headers = { 'content-type': 'application/json' }
-        init.body = JSON.stringify(options.body)
+        init.body = JSON.stringify(body)
       }
       const response = await fetch(hostUrl(path), init)
-      let data = null
-      try {
-        data = await response.json()
-      } catch (error) {
-        data = null
-      }
-      if (!response.ok) {
-        const message =
-          data !== null && typeof data.error === 'string' && data.error !== ''
-            ? data.error
-            : 'HTTP ' + response.status
-        throw new Error(message)
-      }
-      return data === null ? {} : data
+      const data = await response.json().catch(() => null)
+      if (!response.ok || data?.ok !== true) throw new Error(data?.error || 'HTTP ' + response.status)
+      return data
     }
 
     /**
@@ -436,7 +435,7 @@ window.__ModuleLoader__.load({
      * @returns {string} preview text.
      */
     function previewText(text) {
-      const flat = text.replace(/\s+/gu, ' ').trim()
+      const flat = text.slice(0, 512).replace(/\s+/gu, ' ').trim()
       return flat.length > 160 ? flat.slice(0, 160) + '…' : flat
     }
 
@@ -456,57 +455,40 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /**
-     * Character-bigram Jaccard similarity. Cheap, language-agnostic, and good
-     * enough to pick two writing references out of a few hundred prompts.
-     * @param {string} left - first text.
-     * @param {string} right - second text.
-     * @returns {number} similarity in [0, 1].
-     */
-    function similarity(left, right) {
-      const grams = (text) => {
-        const flat = text.replace(/\s+/gu, '')
-        const set = new Set()
-        for (let index = 0; index + 1 < flat.length; index += 1) set.add(flat.slice(index, index + 2))
-        return set
+    // Score exactly the excerpt that may be sent. Ignore boilerplate and
+    // punctuation without inventing bigrams across the removed words.
+    function grams(text) {
+      const set = new Set()
+      const normalized = text.toLowerCase()
+        .replace(/输出|要求|请你|请用|请将|请帮我|根据|以下|内容|格式|提示词|\b(?:please|output|requirements?|format|prompt|the|and)\b/gu, ' ')
+      for (const word of normalized.match(/[\p{L}\p{N}]+/gu) ?? []) {
+        for (let i = 1; i < word.length; i++) set.add(word.slice(i - 1, i + 1))
       }
-      const a = grams(left)
-      const b = grams(right)
-      if (a.size === 0 || b.size === 0) return 0
-      let shared = 0
-      for (const gram of a) if (b.has(gram)) shared += 1
-      return shared / (a.size + b.size - shared)
+      return set
     }
 
-    /**
-     * Pick the saved prompts that read most like the current draft.
-     * @param {string} draft - composer draft or edited result.
-     * @param {ReadonlyArray<{ title?: string, prompt?: string }>} library - saved entries.
-     * @param {number} limit - how many to return.
-     * @returns {Array<{ title: string, prompt: string }>} references, most similar first.
-     */
-    function pickReferences(draft, library, limit) {
+    function pickReferences(draft, library, limit, taskType) {
+      const query = grams(draft.slice(0, EXAMPLE_CHARS))
+      if (query.size < 2) return []
       const scored = []
       for (const item of library) {
-        const text = typeof item.prompt === 'string' ? item.prompt : ''
-        if (text.trim() === '' || text.trim() === draft.trim()) continue
-        const score = similarity(draft, text)
-        if (score < 0.12) continue
-        scored.push({ score, title: typeof item.title === 'string' ? item.title : '', prompt: text })
+        if (typeof item?.prompt !== 'string' || item.prompt.trim() === draft) continue
+        const prompt = item.prompt.slice(0, EXAMPLE_CHARS).replace(/[\uD800-\uDBFF]$/u, '')
+        const terms = grams(prompt)
+        let shared = 0
+        for (const term of terms) if (query.has(term)) shared++
+        const score = shared / (query.size + terms.size - shared)
+        if (shared < 2 || score < MIN_SIMILARITY) continue
+        scored.push({ same: item.taskType === taskType, score, title: item.title ?? '', prompt })
       }
-      scored.sort((a, b) => b.score - a.score)
-      return scored.slice(0, limit).map((item) => ({ title: item.title, prompt: item.prompt }))
+      scored.sort((a, b) => Number(b.same) - Number(a.same) || b.score - a.score)
+      return scored.slice(0, limit).map(({ title, prompt }) => ({ title, prompt }))
     }
 
-    /**
-     * Turn a length preset into a character budget for the rewrite.
-     * @param {string} preset - free | standard | tight.
-     * @param {number} draftLength - current draft length.
-     * @returns {number | undefined} budget in characters, or undefined for free.
-     */
-    function budgetFor(preset, draftLength) {
-      if (preset === 'tight') return Math.min(MAX_PROMPT_CHARS, Math.max(240, Math.round(draftLength * 1.2)))
-      if (preset === 'standard') return Math.min(MAX_PROMPT_CHARS, Math.max(400, Math.round(draftLength * 2.4)))
+    function budgetFor(preset, before, mode) {
+      if (mode === 'polish') return undefined
+      if (preset === 'tight') return Math.max(240, Math.round(before * 1.2))
+      if (preset === 'standard') return Math.max(400, Math.round(before * 2.4))
       return undefined
     }
 
@@ -709,27 +691,6 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Translate one pre-flight notice kind.
-     * @param {(key: string, params?: object) => string} t - namespace translator.
-     * @param {string} kind - empty | tooLong | modelLoading | modelUnavailable | noModel.
-     * @returns {string} user-facing explanation.
-     */
-    function noticeText(t, kind) {
-      switch (kind) {
-        case 'empty':
-          return t('panel.empty')
-        case 'tooLong':
-          return t('panel.tooLong', { max: MAX_PROMPT_CHARS })
-        case 'modelLoading':
-          return t('panel.modelLoading')
-        case 'modelUnavailable':
-          return t('panel.modelUnavailable')
-        default:
-          return t('panel.noModel')
-      }
-    }
-
-    /**
      * Composer button and optimization panel.
      * @param {object} props - slot standard props plus model resolver, translator, and locale.
      * @returns {React.ReactElement} the trigger and the optional portal.
@@ -756,8 +717,6 @@ window.__ModuleLoader__.load({
 
       const [open, setOpen] = useState(false)
       const [phase, setPhase] = useState('idle')
-      const [notice, setNotice] = useState(null)
-      const [edited, setEdited] = useState('')
       const [errorText, setErrorText] = useState('')
       const [meta, setMeta] = useState(null)
       const [placement, setPlacement] = useState(null)
@@ -768,15 +727,15 @@ window.__ModuleLoader__.load({
       const [library, setLibrary] = useState([])
       const [libraryPhase, setLibraryPhase] = useState('idle')
       const [libraryError, setLibraryError] = useState('')
-      const [saveState, setSaveState] = useState('idle')
+      const [saving, setSaving] = useState(false)
       const [saveNote, setSaveNote] = useState('')
       const [pendingInsert, setPendingInsert] = useState('')
       const [pendingDelete, setPendingDelete] = useState('')
       const librarySeqRef = useRef(0)
-      const saveTimerRef = useRef(null)
+      const [titleEdit, setTitleEdit] = useState(null)
+      const lastAnswersRef = useRef([])
 
-      // Rewrite options. They only affect the next request; nothing here is
-      // persisted, so a fresh panel starts from the same defaults.
+      // Options stay local to this mounted composer. Results keep their own budget.
       const [taskType, setTaskType] = useState('general')
       const [mode, setMode] = useState('complete')
       const [budgetPreset, setBudgetPreset] = useState('standard')
@@ -788,8 +747,7 @@ window.__ModuleLoader__.load({
       // editor edits the active one and writes back on every keystroke.
       const [candidates, setCandidates] = useState([])
       const [activeCandidate, setActiveCandidate] = useState(0)
-      const activeRef = useRef(0)
-      activeRef.current = activeCandidate
+      const edited = candidates[activeCandidate]?.text ?? ''
       const [partial, setPartial] = useState(false)
       const [compressing, setCompressing] = useState(false)
 
@@ -797,7 +755,6 @@ window.__ModuleLoader__.load({
       const [clarifyState, setClarifyState] = useState('ready')
       const [clarifyQuestions, setClarifyQuestions] = useState([])
       const [clarifyAnswers, setClarifyAnswers] = useState([])
-      const [clarifyError, setClarifyError] = useState('')
 
       const modelOptions = flattenModels(modelState.groups)
       const currentInfo = describeSelection(modelState)
@@ -844,23 +801,27 @@ window.__ModuleLoader__.load({
         setPlacement({ left, bottom, width, maxHeight })
       }, [])
 
+      const cancelRequest = useCallback(() => {
+        seqRef.current++
+        abortRef.current?.abort()
+        abortRef.current = null
+      }, [])
+
       const close = useCallback((restoreFocus) => {
-        seqRef.current += 1
-        if (abortRef.current !== null) {
-          abortRef.current.abort()
-          abortRef.current = null
-        }
+        cancelRequest()
+        librarySeqRef.current++
+        lastPromptRef.current = ''
+        lastAnswersRef.current = []
+        setTitleEdit(null)
         setOpen(false)
         setPhase('idle')
-        setNotice(null)
-        setEdited('')
         setErrorText('')
         setMeta(null)
         setChoice(null)
         setView('optimize')
         setPendingInsert('')
         setPendingDelete('')
-        setSaveState('idle')
+        setSaving(false)
         setSaveNote('')
         setCandidates([])
         setActiveCandidate(0)
@@ -868,28 +829,18 @@ window.__ModuleLoader__.load({
         setCompressing(false)
         setClarifyQuestions([])
         setClarifyAnswers([])
-        setClarifyError('')
-        if (saveTimerRef.current !== null) {
-          window.clearTimeout(saveTimerRef.current)
-          saveTimerRef.current = null
-        }
         if (restoreFocus) {
           queueMicrotask(() => {
             const trigger = triggerRef.current
             if (trigger !== null) trigger.focus()
           })
         }
-      }, [])
+      }, [cancelRequest])
 
-      // Abort any in-flight request when the slot unmounts.
-      useEffect(
-        () => () => {
-          seqRef.current += 1
-          if (abortRef.current !== null) abortRef.current.abort()
-          if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current)
-        },
-        [],
-      )
+      useEffect(() => () => {
+        cancelRequest()
+        librarySeqRef.current++
+      }, [cancelRequest])
 
       // Resolve the shared directory lazily. The first render can run before the
       // session scope exists, so an eager lookup (or an injected one that caches
@@ -918,10 +869,6 @@ window.__ModuleLoader__.load({
         return { state: EMPTY_MODEL_STATE, error: message }
       }, [])
 
-      useEffect(() => {
-        resolveLive()
-      }, [resolveLive])
-
       // The library lives on the host, so every open re-reads it instead of
       // trusting a snapshot another window may already have changed.
       const loadLibrary = useCallback(() => {
@@ -942,221 +889,103 @@ window.__ModuleLoader__.load({
           })
       }, [t])
 
-      const runOptimize = useCallback(
-        (prompt, selection, modelName, effortName, settings) => {
-          const options = settings === undefined ? {} : settings
-          const seq = seqRef.current + 1
-          seqRef.current = seq
-          lastPromptRef.current = prompt
-          if (abortRef.current !== null) abortRef.current.abort()
-          const controller = new AbortController()
-          abortRef.current = controller
-
-          setOpen(true)
-          setPhase('loading')
-          setNotice(null)
-          setEdited('')
-          setErrorText('')
-          setCandidates([])
-          setActiveCandidate(0)
-          setPartial(false)
-          setMeta({ modelName, effortName, before: prompt.length })
-          place()
-
-          const body = {
-            prompt,
-            provider: selection.provider,
-            model: selection.model,
-            taskType: options.taskType === undefined ? taskType : options.taskType,
-            mode: options.mode === undefined ? mode : options.mode,
-            candidates: options.candidates === undefined ? 1 : options.candidates,
+      // Share cancellation and stale-response checks across all model calls.
+      const requestModel = useCallback(async (path, body, success, failure) => {
+        cancelRequest()
+        const seq = seqRef.current
+        const controller = new AbortController()
+        abortRef.current = controller
+        try {
+          const data = await hostRequest(path, { method: 'POST', body, signal: controller.signal })
+          if (seq === seqRef.current) success(data)
+        } catch (error) {
+          if (seq === seqRef.current) failure(describeError(error, t))
+        } finally {
+          if (seq === seqRef.current) {
+            abortRef.current = null
+            setCompressing(false)
           }
-          if (selection.reasoningEffort !== undefined) body.effort = selection.reasoningEffort
-          if (options.budget !== undefined) body.budget = options.budget
-          if (Array.isArray(options.references) && options.references.length > 0) body.examples = options.references
-          if (Array.isArray(options.clarifications) && options.clarifications.length > 0) {
-            body.clarifications = options.clarifications
-          }
+        }
+      }, [cancelRequest, t])
 
-          fetch(hostUrl(OPTIMIZE_PATH), {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify(body),
-            signal: controller.signal,
-          })
-            .then(async (response) => {
-              let data = null
-              try {
-                data = await response.json()
-              } catch (error) {
-                data = null
-              }
-              if (seq !== seqRef.current) return
-              if (response.ok && data !== null && data.ok === true) {
-                const items = []
-                const list = Array.isArray(data.candidates) ? data.candidates : []
-                for (const entry of list) {
-                  if (entry === null || typeof entry !== 'object') continue
-                  const text = typeof entry.prompt === 'string' ? entry.prompt : ''
-                  if (text.trim() === '') continue
-                  const gaps = entry.gaps !== null && typeof entry.gaps === 'object' ? entry.gaps : {}
-                  items.push({ text, gaps })
-                }
-                if (items.length === 0) throw new Error(t('panel.unknownError'))
-                setCandidates(items)
-                setActiveCandidate(0)
-                setEdited(items[0].text)
-                setPartial(data.partial === true)
-                setPhase('success')
-                return
-              }
-              const message =
-                data !== null && typeof data.error === 'string' && data.error !== ''
-                  ? data.error
-                  : 'HTTP ' + response.status
-              throw new Error(message)
-            })
-            .catch((error) => {
-              if (seq !== seqRef.current) return
-              if (controller.signal.aborted) return
-              const fallback = t('panel.unknownError')
-              const text =
-                error instanceof TypeError
-                  ? t('panel.networkError')
-                  : error instanceof Error && error.message !== ''
-                    ? error.message
-                    : fallback
-              setErrorText(text)
-              setPhase('error')
-            })
-        },
-        [place, t, taskType, mode],
-      )
-
-      const openNotice = useCallback(
-        (kind) => {
-          setOpen(true)
-          setPhase('notice')
-          setNotice(kind)
-          setEdited('')
-          setErrorText('')
-          setMeta(null)
-          place()
-        },
-        [place],
-      )
-
-      // No session model available: show the picker instead of a dead end.
       const openReady = useCallback(() => {
         setOpen(true)
         setPhase('ready')
-        setNotice(null)
-        setEdited('')
         setErrorText('')
         setMeta(null)
         place()
       }, [place])
 
-      // One pre-flight gate for the first click, retry, and "refine again".
-      // `allowDefault` is only used by the panel's own start button: without a
-      // session model the panel must ask first, but once the user confirms, the
-      // first catalog row is a valid default.
-      const begin = useCallback(
-        (prompt, allowDefault, extra) => {
-          if (typeof prompt !== 'string' || prompt.trim() === '') {
-            openNotice('empty')
-            return
+      const begin = useCallback((source, ask = false, answers = []) => {
+        const prompt = source.trim()
+        const { state } = resolveLive()
+        const selection = choice ?? state.current ?? effectiveSelection
+        const info = describeSelection(state, selection)
+        if (!prompt || !info) return openReady()
+        if (state.routable === false && choice === null && state.current !== null) {
+          setPhase('notice')
+          return
+        }
+        lastPromptRef.current = prompt
+        lastAnswersRef.current = answers
+        setTitleEdit(null)
+        setSaveNote('')
+        setErrorText('')
+        setCandidates([])
+        setActiveCandidate(0)
+        setPartial(false)
+        setCompressing(false)
+        const base = {
+          prompt, taskType, provider: info.selection.provider, model: info.selection.model,
+          effort: info.selection.reasoningEffort,
+        }
+        const before = prompt.length
+        const details = { modelName: info.modelName, effortName: info.effortName, before, taskType }
+        const rewrite = (noQuestions) => {
+          const references = useExamples && libraryPhase === 'ready' ? pickReferences(prompt, library, 2, taskType) : []
+          const budget = budgetFor(budgetPreset, before, mode)
+          const count = multiCandidate ? MAX_CANDIDATES : 1
+          setPhase('loading')
+          setMeta({ ...details, budget, noQuestions, count, references: useExamples ? references : null })
+          const body = {
+            ...base, mode, budget, candidates: count,
+            examples: references.length ? references : undefined,
+            clarifications: answers.length ? answers : undefined,
           }
-          if (prompt.length > MAX_PROMPT_CHARS) {
-            openNotice('tooLong')
-            return
-          }
-          const live = resolveLive()
-          const liveOptions = flattenModels(live.state.groups)
-          let info = describeSelection(live.state, choice === null ? undefined : choice)
-          if (info === null && allowDefault === true && liveOptions.length > 0) {
-            info = describeSelection(live.state, selectionFromOption(liveOptions[0]))
-          }
-          if (info === null) {
-            openReady()
-            return
-          }
-          if (live.state.routable === false && choice === null && live.state.current !== null) {
-            openNotice('modelUnavailable')
-            return
-          }
-          // References come from the local library copy, so picking them costs
-          // nothing and stays available offline.
-          const references = useExamples ? pickReferences(prompt, library, 2) : []
-          runOptimize(prompt, info.selection, info.modelName, info.effortName, {
-            taskType,
-            mode,
-            budget: budgetFor(budgetPreset, prompt.length),
-            candidates: multiCandidate ? MAX_CANDIDATES : 1,
-            references,
-            clarifications: extra !== undefined && Array.isArray(extra.clarifications) ? extra.clarifications : [],
+          requestModel(OPTIMIZE_PATH, body, (data) => {
+            const items = (data.candidates ?? [])
+              .filter((item) => typeof item?.prompt === 'string' && item.prompt.trim())
+              .map((item, index) => ({ index: item.index ?? index, text: item.prompt, gaps: item.gaps ?? {} }))
+            if (!items.length) throw new Error(t('panel.unknownError'))
+            setCandidates(items)
+            setPartial(data.partial === true)
+            setPhase('success')
+          }, (message) => {
+            setErrorText(message)
+            setPhase('error')
           })
-        },
-        [choice, resolveLive, openNotice, openReady, runOptimize, taskType, mode, budgetPreset, multiCandidate, useExamples, library],
-      )
+        }
 
-      /**
-       * Ask the clarifying questions for one draft and hold them in the panel.
-       * @param {string} prompt - draft to clarify.
-       */
-      const startClarify = useCallback(
-        (prompt) => {
-          if (typeof prompt !== 'string' || prompt.trim() === '') {
-            openNotice('empty')
-            return
-          }
-          if (prompt.length > MAX_PROMPT_CHARS) {
-            openNotice('tooLong')
-            return
-          }
-          const live = resolveLive()
-          const liveOptions = flattenModels(live.state.groups)
-          let info = describeSelection(live.state, choice === null ? undefined : choice)
-          if (info === null && liveOptions.length > 0) {
-            info = describeSelection(live.state, selectionFromOption(liveOptions[0]))
-          }
-          if (info === null) {
-            openReady()
-            return
-          }
-          const seq = seqRef.current + 1
-          seqRef.current = seq
-          lastPromptRef.current = prompt
-          setOpen(true)
-          setPhase('clarify')
-          setClarifyState('loading')
-          setClarifyQuestions([])
-          setClarifyAnswers([])
-          setClarifyError('')
-          setMeta({ modelName: info.modelName, effortName: info.effortName, before: prompt.length })
-          place()
-
-          const body = { prompt, provider: info.selection.provider, model: info.selection.model, taskType }
-          if (info.selection.reasoningEffort !== undefined) body.effort = info.selection.reasoningEffort
-          hostRequest(CLARIFY_PATH, { method: 'POST', body })
-            .then((data) => {
-              if (seq !== seqRef.current) return
-              const questions = Array.isArray(data.questions)
-                ? data.questions.filter((question) => typeof question === 'string' && question.trim() !== '')
-                : []
-              if (questions.length === 0) throw new Error(t('panel.unknownError'))
-              setClarifyQuestions(questions)
-              setClarifyAnswers(questions.map(() => ''))
-              setClarifyState('ready')
-            })
-            .catch((error) => {
-              if (seq !== seqRef.current) return
-              setClarifyError(describeError(error, t))
-              setClarifyState('error')
-            })
-        },
-        [choice, resolveLive, openNotice, openReady, place, taskType, t],
-      )
+        if (!ask) return rewrite(false)
+        setPhase('clarify')
+        setClarifyState('loading')
+        setClarifyQuestions([])
+        setClarifyAnswers([])
+        setMeta(details)
+        requestModel(CLARIFY_PATH, base, (data) => {
+          if (!Array.isArray(data.questions)) throw new Error(t('panel.unknownError'))
+          if (!data.questions.length) return rewrite(true)
+          const questions = data.questions.filter((question) => typeof question === 'string' && question.trim())
+          if (!questions.length) throw new Error(t('panel.unknownError'))
+          setClarifyQuestions(questions)
+          setClarifyAnswers(questions.map(() => ''))
+          setClarifyState('ready')
+        }, (message) => {
+          setErrorText(message)
+          setClarifyState('error')
+        })
+      }, [choice, effectiveSelection, resolveLive, openReady, taskType, useExamples, library, libraryPhase, mode,
+        budgetPreset, multiCandidate, requestModel, t])
 
       const answerClarify = useCallback(
         (index, value) => {
@@ -1173,26 +1002,21 @@ window.__ModuleLoader__.load({
             if (answer === '') continue
             answers.push({ question: clarifyQuestions[index], answer })
           }
-          begin(lastPromptRef.current, false, { clarifications: answers })
+          begin(lastPromptRef.current, false, answers)
         },
         [begin, clarifyAnswers, clarifyQuestions],
       )
 
       const skipClarify = useCallback(() => {
-        begin(lastPromptRef.current, false, { clarifications: [] })
+        begin(lastPromptRef.current)
       }, [begin])
 
       const retryClarify = useCallback(() => {
-        startClarify(lastPromptRef.current)
-      }, [startClarify])
+        begin(lastPromptRef.current, true)
+      }, [begin])
 
       const draftText = typeof draft === 'string' ? draft : ''
-      const draftIssue =
-        draftText.trim() === ''
-          ? 'empty'
-          : draftText.length > MAX_PROMPT_CHARS
-            ? 'tooLong'
-            : null
+      const draftIssue = draftText.trim() ? null : 'empty'
 
       // Opening the panel never spends a model call: it only shows the draft
       // summary and the model picker, and the user starts the rewrite from the
@@ -1247,70 +1071,52 @@ window.__ModuleLoader__.load({
           setView('optimize')
           setPendingInsert('')
           setPendingDelete('')
-          begin(typeof item.prompt === 'string' ? item.prompt : '', false)
+          begin(item.prompt, askFirst)
         },
-        [begin],
+        [begin, askFirst],
       )
 
-      const deleteSaved = useCallback(
-        (item) => {
+      const updateLibrary = useCallback(async (path, body) => {
+        const seq = ++librarySeqRef.current
+        setSaving(true)
+        setSaveNote('')
+        try {
+          const data = await hostRequest(path, { method: 'POST', body })
+          if (seq !== librarySeqRef.current) return
+          if (!Array.isArray(data.items)) throw new Error(t('panel.unknownError'))
+          setLibrary(data.items)
+          setLibraryPhase('ready')
+          setLibraryError('')
+          setTitleEdit(null)
           setPendingDelete('')
-          setPendingInsert('')
-          hostRequest(LIBRARY_DELETE_PATH, { method: 'POST', body: { id: item.id } })
-            .then((data) => {
-              if (Array.isArray(data.items)) setLibrary(data.items)
-              setLibraryPhase('ready')
-              setLibraryError('')
-            })
-            .catch((error) => {
-              setLibraryError(libraryErrorText(error, t))
-              setLibraryPhase('error')
-            })
-        },
-        [t],
-      )
+          if (path === LIBRARY_PATH) setSaveNote(t(data.duplicate ? 'save.duplicate' : 'save.done'))
+        } catch (error) {
+          if (seq !== librarySeqRef.current) return
+          const message = libraryErrorText(error, t)
+          if (path === LIBRARY_PATH) {
+            setSaveNote(t('save.failed', { error: message }))
+            setLibraryPhase((phase) => phase === 'loading' ? 'idle' : phase)
+          } else {
+            setLibraryError(message)
+            setLibraryPhase('error')
+          }
+        } finally {
+          if (seq === librarySeqRef.current) setSaving(false)
+        }
+      }, [t])
 
-      // Saving is title-free on purpose: the host derives a title from the
-      // first meaningful line, which keeps the action a single click.
-      const save = useCallback(
-        (text) => {
-          const content = typeof text === 'string' ? text.trim() : ''
-          if (content === '' || saveState === 'saving') return
-          setSaveState('saving')
-          setSaveNote('')
-          hostRequest(LIBRARY_PATH, { method: 'POST', body: { prompt: content } })
-            .then((data) => {
-              if (Array.isArray(data.items)) {
-                setLibrary(data.items)
-                setLibraryPhase('ready')
-                setLibraryError('')
-              }
-              setSaveState('done')
-              if (data.duplicate === true) setSaveNote(t('save.duplicate'))
-              if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current)
-              saveTimerRef.current = window.setTimeout(() => {
-                saveTimerRef.current = null
-                setSaveState('idle')
-                setSaveNote('')
-              }, 1800)
-            })
-            .catch((error) => {
-              setSaveState('idle')
-              setSaveNote(t('save.failed', { error: libraryErrorText(error, t) }))
-            })
-        },
-        [saveState, t],
-      )
+      function editTitle(prompt, item) {
+        setSaveNote('')
+        setPendingDelete('')
+        setPendingInsert('')
+        setTitleEdit({
+          id: item?.id, title: item?.title ?? '', prompt: prompt.trim(),
+          taskType: item ? item.taskType : meta?.taskType ?? taskType,
+        })
+      }
 
-      const retry = useCallback(() => {
-        begin(lastPromptRef.current === '' ? draftText : lastPromptRef.current, false)
-      }, [begin, draftText])
-
-      // Iterate on what the user is looking at: the edited result becomes the
-      // input of the next pass, so hand tweaks are not thrown away.
-      const refine = useCallback(() => {
-        begin(edited, false)
-      }, [begin, edited])
+      const retry = () => begin(lastPromptRef.current || draftText, false, lastAnswersRef.current)
+      const refine = () => begin(edited, askFirst)
 
       // Manual override: pick a different catalog row (and effort) for this and
       // later runs. The session's own selection stays untouched.
@@ -1343,56 +1149,22 @@ window.__ModuleLoader__.load({
         close(true)
       }, [phase, edited, inputActions, close])
 
-      /** Switch the visible candidate; edits already live in the array. */
-      const selectCandidate = useCallback(
-        (index) => {
-          if (index === activeCandidate) return
-          const target = candidates[index]
-          if (target === undefined) return
-          setActiveCandidate(index)
-          setEdited(target.text)
-        },
-        [activeCandidate, candidates],
-      )
-
-      // The only post-processing step: shrink an over-budget candidate without
-      // adding requirements, so the result stays comparable to the draft.
-      const compressCurrent = useCallback(() => {
+      const compressCurrent = () => {
         const text = edited.trim()
-        if (text === '' || compressing) return
-        const live = resolveLive()
-        const info = describeSelection(live.state, choice === null ? undefined : choice)
-        if (info === null) return
-        const base = meta === null ? text.length : Math.max(text.length, meta.before)
-        const target = budgetFor(budgetPreset, base)
-        if (target === undefined) return
+        const target = meta?.budget
+        if (!text || compressing || target === undefined || !effectiveInfo) return
+        const { provider, model, reasoningEffort } = effectiveInfo.selection
+        const body = { prompt: text, provider, model, effort: reasoningEffort, mode: 'compress', budget: target }
         setCompressing(true)
         setSaveNote('')
-        const targetIndex = activeCandidate
-        const body = {
-          prompt: text,
-          provider: info.selection.provider,
-          model: info.selection.model,
-          mode: 'compress',
-          budget: target,
-          candidates: 1,
-        }
-        if (info.selection.reasoningEffort !== undefined) body.effort = info.selection.reasoningEffort
-        hostRequest(OPTIMIZE_PATH, { method: 'POST', body })
-          .then((data) => {
-            const list = Array.isArray(data.candidates) ? data.candidates : []
-            const first = list.length > 0 && typeof list[0].prompt === 'string' ? list[0].prompt.trim() : ''
-            if (first === '') throw new Error(t('panel.unknownError'))
-            setCandidates((previous) => previous.map((item, position) => (position === targetIndex ? { ...item, text: first } : item)))
-            // Only refresh the editor when the user is still looking at the
-            // candidate this compression was started for.
-            if (activeRef.current === targetIndex) setEdited(first)
-          })
-          .catch((error) => {
-            setSaveNote(t('save.failed', { error: describeError(error, t) }))
-          })
-          .finally(() => setCompressing(false))
-      }, [edited, compressing, resolveLive, choice, budgetPreset, meta, activeCandidate, t])
+        requestModel(OPTIMIZE_PATH, body, (data) => {
+          const first = data.candidates?.[0]
+          if (typeof first?.prompt !== 'string' || !first.prompt.trim()) throw new Error(t('panel.unknownError'))
+          setCandidates((previous) => previous.map((item, index) => index === activeCandidate
+            ? { ...item, text: first.prompt.trim(), gaps: first.gaps ?? {} }
+            : item))
+        }, (error) => setSaveNote(t('budget.failed', { error })))
+      }
 
       // Anchor, outside-dismiss, Escape handling, and layout tracking while open.
       useEffect(() => {
@@ -1435,7 +1207,7 @@ window.__ModuleLoader__.load({
         editor.style.height = 'auto'
         const cap = Math.round(window.innerHeight * 0.4)
         editor.style.height = Math.min(editor.scrollHeight, cap) + 'px'
-      }, [edited, phase])
+      }, [edited, phase, titleEdit, view])
 
       useEffect(() => {
         if (!open) {
@@ -1444,15 +1216,13 @@ window.__ModuleLoader__.load({
         }
         if (panelRef.current === null || focusedRef.current) return
         focusedRef.current = true
-        // An empty or oversized draft needs editing in the composer, so the
+        // An empty draft needs editing in the composer, so the
         // panel leaves focus there instead of pulling it into the dialog.
         if (draftIssue !== null) return
         panelRef.current.focus()
       }, [open, placement, draftIssue])
 
-      const busy = phase === 'loading' && open
-      const saveLabel =
-        saveState === 'saving' ? t('save.saving') : saveState === 'done' ? t('save.done') : t('save.action')
+      const busy = open && (phase === 'loading' || (phase === 'clarify' && clarifyState === 'loading') || compressing)
       // Before the first run there is no meta yet, so the caption falls back to
       // the selection the panel would send, making the target model visible
       // while the user decides whether to start.
@@ -1597,7 +1367,8 @@ window.__ModuleLoader__.load({
                 'select',
                 {
                   className: 'dsh-po-select',
-                  value: budgetPreset,
+                  value: mode === 'polish' ? 'free' : budgetPreset,
+                  disabled: mode === 'polish',
                   'aria-label': t('options.budget'),
                   onChange: (event) => setBudgetPreset(event.target.value),
                 },
@@ -1626,7 +1397,7 @@ window.__ModuleLoader__.load({
               h('input', {
                 type: 'checkbox',
                 checked: useExamples,
-                disabled: library.length === 0,
+                disabled: libraryPhase !== 'ready' || library.length === 0,
                 onChange: (event) => setUseExamples(event.target.checked),
               }),
               h('span', null, t('options.examples')),
@@ -1640,7 +1411,7 @@ window.__ModuleLoader__.load({
           'div',
           { className: 'dsh-po-state' },
           h('span', { className: 'dsh-po-spinner dsh-po-spinner-lg' }),
-          h('span', null, t('panel.loading')),
+          h('span', { role: 'status' }, [meta.noQuestions && t('clarify.none'), t('panel.loading')].filter(Boolean).join(' ')),
         )
       } else if (phase === 'success') {
         const active = candidates[activeCandidate]
@@ -1662,12 +1433,12 @@ window.__ModuleLoader__.load({
             ),
           )
         }
-        const budget = budgetFor(budgetPreset, meta === null ? edited.length : meta.before)
+        const budget = meta.budget
         const over = budget !== undefined && edited.length > budget
         body = h(
           'div',
           { className: 'dsh-po-result' },
-          candidates.length > 1
+          meta.count > 1
             ? h(
                 'div',
                 { className: 'dsh-po-cands', role: 'tablist' },
@@ -1681,25 +1452,35 @@ window.__ModuleLoader__.load({
                       className: 'dsh-po-cand',
                       'aria-selected': index === activeCandidate,
                       disabled: compressing,
-                      onClick: () => selectCandidate(index),
+                      onClick: () => {
+                        setActiveCandidate(index)
+                        setSaveNote('')
+                      },
                     },
-                    t('candidate.tab', { index: index + 1 }),
+                    t('candidate.' + item.index),
                   ),
                 ),
               )
             : null,
           partial ? h('div', { className: 'dsh-po-hint' }, t('candidate.partial', { count: candidates.length })) : null,
+          meta.noQuestions ? h('div', { className: 'dsh-po-hint', role: 'status' }, t('clarify.none')) : null,
+          meta.references !== null
+            ? h('div', {
+                className: 'dsh-po-hint',
+                title: meta.references.map((item) => item.title).join(' · '),
+              }, meta.references.length ? t('gaps.used', { count: meta.references.length }) : t('gaps.none'))
+            : null,
           gapRows.length > 0 ? h('div', { className: 'dsh-po-gaps' }, gapRows) : null,
           h('textarea', {
             ref: editorRef,
             className: 'dsh-po-editor',
             value: edited,
-            maxLength: MAX_PROMPT_CHARS,
+            readOnly: compressing,
             spellCheck: false,
             'aria-label': t('panel.editorLabel'),
             onChange: (event) => {
               const value = event.target.value
-              setEdited(value)
+              setSaveNote('')
               setCandidates((previous) =>
                 previous.map((item, position) => (position === activeCandidate ? { ...item, text: value } : item)),
               )
@@ -1727,8 +1508,8 @@ window.__ModuleLoader__.load({
         let readyText
         if (draftIssue === 'empty') {
           readyText = t('panel.empty')
-        } else if (draftIssue === 'tooLong') {
-          readyText = t('panel.tooLong', { max: MAX_PROMPT_CHARS })
+        } else if (draftText.length > 6000 && modelOptions.length > 0) {
+          readyText = t('panel.long')
         } else if (modelOptions.length > 0) {
           readyText = t('panel.readyHint')
         } else if (catalogError !== '') {
@@ -1762,7 +1543,7 @@ window.__ModuleLoader__.load({
               'div',
               { className: 'dsh-po-error' },
               h('strong', null, t('panel.errorTitle')),
-              h('span', null, clarifyError),
+              h('span', null, errorText),
             ),
           )
         } else {
@@ -1780,6 +1561,7 @@ window.__ModuleLoader__.load({
                   className: 'dsh-po-input',
                   type: 'text',
                   value: typeof clarifyAnswers[index] === 'string' ? clarifyAnswers[index] : '',
+                  maxLength: 1000,
                   placeholder: t('clarify.placeholder'),
                   onChange: (event) => answerClarify(index, event.target.value),
                 }),
@@ -1799,11 +1581,21 @@ window.__ModuleLoader__.load({
           ),
         )
       } else if (phase === 'notice') {
-        body = h('div', { className: 'dsh-po-state' }, h('span', { className: 'dsh-po-notice' }, noticeText(t, notice)))
+        body = h('div', { className: 'dsh-po-state' }, h('span', { className: 'dsh-po-notice' }, t('panel.modelUnavailable')))
       }
 
       let foot = null
-      if (phase === 'loading') {
+      if (compressing) {
+        foot = h('div', { className: 'dsh-po-foot' },
+          h('button', {
+            type: 'button', className: 'dsh-po-ghost',
+            onClick: () => {
+              cancelRequest()
+              setCompressing(false)
+            },
+          }, t('panel.cancel')),
+        )
+      } else if (phase === 'loading') {
         foot = h(
           'div',
           { className: 'dsh-po-foot' },
@@ -1821,10 +1613,10 @@ window.__ModuleLoader__.load({
               {
                 type: 'button',
                 className: 'dsh-po-ghost',
-                disabled: saveState === 'saving' || edited.trim() === '',
-                onClick: () => save(edited),
+                disabled: saving || edited.trim() === '',
+                onClick: () => editTitle(edited),
               },
-              saveLabel,
+              t('save.action'),
             ),
             h(
               'button',
@@ -1860,10 +1652,10 @@ window.__ModuleLoader__.load({
               {
                 type: 'button',
                 className: 'dsh-po-ghost',
-                disabled: saveState === 'saving' || draftIssue !== null,
-                onClick: () => save(draftText),
+                disabled: saving || draftIssue !== null,
+                onClick: () => editTitle(draftText),
               },
-              saveLabel,
+              t('save.action'),
             ),
             modelOptions.length === 0 && catalogError !== ''
               ? h(
@@ -1886,7 +1678,7 @@ window.__ModuleLoader__.load({
               type: 'button',
               className: 'dsh-po-primary',
               disabled: effectiveSelection === null || draftIssue !== null,
-              onClick: () => (askFirst ? startClarify(draftText) : begin(draftText, true, { clarifications: [] })),
+              onClick: () => begin(draftText, askFirst),
             },
             t('panel.start'),
           ),
@@ -1903,7 +1695,8 @@ window.__ModuleLoader__.load({
             'div',
             { className: 'dsh-po-foot' },
             h('button', { type: 'button', className: 'dsh-po-ghost', onClick: () => close(true) }, t('panel.close')),
-            h('button', { type: 'button', className: 'dsh-po-primary', onClick: retryClarify }, t('clarify.retry')),
+              h('button', { type: 'button', className: 'dsh-po-ghost', onClick: skipClarify }, t('clarify.skip')),
+              h('button', { type: 'button', className: 'dsh-po-primary', onClick: retryClarify }, t('clarify.retry')),
           )
         } else {
           foot = h(
@@ -1959,7 +1752,7 @@ window.__ModuleLoader__.load({
                   { className: 'dsh-po-item-actions' },
                   h(
                     'button',
-                    { type: 'button', className: 'dsh-po-mini dsh-po-mini-danger', onClick: () => deleteSaved(item) },
+                    { type: 'button', className: 'dsh-po-mini dsh-po-mini-danger', disabled: saving, onClick: () => updateLibrary(LIBRARY_DELETE_PATH, { id: item.id }) },
                     t('library.delete'),
                   ),
                   h('button', { type: 'button', className: 'dsh-po-mini', onClick: () => setPendingDelete('') }, t('library.cancel')),
@@ -1990,7 +1783,8 @@ window.__ModuleLoader__.load({
                     t('library.insert'),
                   ),
                   h('button', { type: 'button', className: 'dsh-po-mini', onClick: () => refineSaved(item) }, t('library.refine')),
-                  h('button', { type: 'button', className: 'dsh-po-mini', onClick: () => setPendingDelete(item.id) }, t('library.delete')),
+                  h('button', { type: 'button', className: 'dsh-po-mini', disabled: saving, onClick: () => editTitle(text, item) }, t('library.rename')),
+                  h('button', { type: 'button', className: 'dsh-po-mini', disabled: saving, onClick: () => setPendingDelete(item.id) }, t('library.delete')),
                 ),
         )
       }
@@ -2053,8 +1847,11 @@ window.__ModuleLoader__.load({
             type: 'button',
             role: 'tab',
             className: 'dsh-po-tab',
+            disabled: saving || busy,
             'aria-selected': view === 'optimize',
             onClick: () => {
+              setSaveNote('')
+              setTitleEdit(null)
               setView('optimize')
               setPendingInsert('')
               setPendingDelete('')
@@ -2068,8 +1865,11 @@ window.__ModuleLoader__.load({
             type: 'button',
             role: 'tab',
             className: 'dsh-po-tab',
+            disabled: saving || busy,
             'aria-selected': view === 'library',
             onClick: () => {
+              setSaveNote('')
+              setTitleEdit(null)
               setView('library')
               setPendingInsert('')
               setPendingDelete('')
@@ -2081,9 +1881,43 @@ window.__ModuleLoader__.load({
         ),
       )
 
-      const panelBody = view === 'library' ? renderLibraryBody() : body
-      const panelFoot = view === 'library' ? renderLibraryFoot() : foot
-      const noteLine = saveNote !== '' ? h('div', { className: 'dsh-po-save-note' }, saveNote) : null
+      let panelBody = view === 'library' ? renderLibraryBody() : body
+      let panelFoot = view === 'library' ? renderLibraryFoot() : foot
+      if (titleEdit) {
+        const submitTitle = () => {
+          if (!saving) updateLibrary(LIBRARY_PATH, titleEdit)
+        }
+        panelBody = h('div', { className: 'dsh-po-title-edit' },
+          h('p', { className: 'dsh-po-item-preview' }, previewText(titleEdit.prompt)),
+          h('label', null, t('save.title'),
+            h('input', {
+              type: 'text', className: 'dsh-po-input', value: titleEdit.title, autoFocus: true,
+              disabled: saving, maxLength: 60, placeholder: t('save.auto'),
+              onChange: (event) => setTitleEdit({ ...titleEdit, title: event.target.value }),
+              onKeyDown: (event) => {
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  submitTitle()
+                }
+              },
+            }),
+          ),
+          h('div', { className: 'dsh-po-item-actions' },
+            h('button', {
+              type: 'button', className: 'dsh-po-ghost', disabled: saving,
+              onClick: () => {
+                setTitleEdit(null)
+                setSaveNote('')
+              },
+            }, t('panel.cancel')),
+            h('button', { type: 'button', className: 'dsh-po-primary', disabled: saving, onClick: submitTitle },
+              t(saving ? 'save.saving' : 'save.action')),
+          ),
+        )
+        panelFoot = null
+      }
+      const noteLine = saveNote ? h('div', { role: 'status', className: 'dsh-po-save-note' }, saveNote) : null
       const panel =
         open && placement !== null
           ? ReactDOM.createPortal(
@@ -2095,7 +1929,7 @@ window.__ModuleLoader__.load({
                   role: 'dialog',
                   'aria-modal': 'false',
                   'aria-label': t('panel.title'),
-                  'aria-busy': phase === 'loading' || libraryPhase === 'loading',
+                  'aria-busy': busy || saving || libraryPhase === 'loading',
                   tabIndex: -1,
                   style: {
                     position: 'fixed',
@@ -2131,8 +1965,8 @@ window.__ModuleLoader__.load({
                 view === 'optimize' && modelText !== null
                   ? h('div', { className: 'dsh-po-using' }, t('panel.using', { model: modelText }))
                   : null,
-                view === 'optimize' ? picker : null,
-                view === 'optimize' ? settingsBlock : null,
+                view === 'optimize' && !titleEdit && !compressing ? picker : null,
+                view === 'optimize' && !titleEdit && !compressing ? settingsBlock : null,
                 h('div', { className: 'dsh-po-body' }, panelBody),
                 noteLine,
                 panelFoot,

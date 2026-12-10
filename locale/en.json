@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Prompt Optimization",
-    "description": "Adds a Prompt optimization button left of the composer model selector: rewrites the draft by task type and depth, lists what changed, can ask clarifying questions first, offer several candidates, reuse saved prompts as references, and keep a prompt library."
+    "description": "Expand or polish drafts by task in the composer. Long drafts are processed in sections. Ask clarifying questions, compare three approaches in parallel, see matched references, and title or rename saved prompts."
   }
 }
