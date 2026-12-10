@@ -335,6 +335,39 @@ test('clicking the composer during optimization keeps the same request, selectio
   cleanup()
 })
 
+test('outside clicks leave pending clarification, rewrite and compression running without blocking the page', async () => {
+  const ui = await panel('草稿')
+  await ui.check('先提问再改写')
+  const cleanup = ui.mountEffects()
+
+  async function interactOutside() {
+    const request = ui.requests.at(-1)
+    for (const target of [{}, { closest: () => null, tagName: 'BUTTON' }]) {
+      await ui.act(() => ui.listeners.get('pointerdown')({
+        target,
+        preventDefault: () => assert.fail('outside interaction must remain usable'),
+        stopPropagation: () => assert.fail('outside event must reach the page'),
+      }))
+      assert.equal(request.signal.aborted, false, request.route)
+      assert.ok(ui.find('button', '取消'))
+    }
+  }
+
+  await ui.click('开始优化')
+  await interactOutside()
+  await ui.reply({ questions: [] })
+  await interactOutside()
+  await ui.reply({ candidates: [{ prompt: '长'.repeat(500) }] })
+  await ui.click('压缩到预算')
+  await interactOutside()
+  await ui.reply({ candidates: [{ prompt: '压缩结果' }] })
+  assert.equal(ui.find('textarea').props.value, '压缩结果')
+  assert.deepEqual(ui.requests.map(({ route }) => route), ['clarify', 'optimize', 'optimize'])
+  await ui.act(() => ui.listeners.get('pointerdown')({ target: {} }))
+  assert.equal(ui.find('textarea'), undefined)
+  cleanup()
+})
+
 test('composer clicks preserve pending clarification and explicit Escape still aborts it', async () => {
   const ui = await panel('草稿')
   await ui.check('先提问再改写')

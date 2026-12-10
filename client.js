@@ -1290,10 +1290,11 @@ window.__ModuleLoader__.load({
         }, (error) => setSaveNote(t('budget.failed', { error })))
       }
 
-      // Composer interaction must not dismiss the panel or abort a pending model call.
       useEffect(() => {
         if (!open) return undefined
         const onPointerDown = (event) => {
+          // Only explicit dismissal can cancel a live call. Let the page handle the click.
+          if (abortRef.current !== null) return
           const target = event.target
           if (panelRef.current !== null && panelRef.current.contains(target)) return
           if (triggerRef.current !== null && triggerRef.current.contains(target)) return
