@@ -12,14 +12,34 @@ async function panel(draft, library = []) {
   let plugin, slot, dictionaries, cursor, tree
   const hooks = []
   const requests = []
-  const anchor = { getBoundingClientRect: () => ({ right: 600, top: 600 }), focus() {} }
+  const listeners = new Map()
+  const events = {
+    addEventListener(type, fn) { listeners.set(type, fn) },
+    removeEventListener(type, fn) { if (listeners.get(type) === fn) listeners.delete(type) },
+  }
+  const viewport = { ...events, innerWidth: 1024, innerHeight: 768 }
+  const anchor = { getBoundingClientRect: () => ({ right: 600, top: 600 }), focus() {}, contains: () => false }
+  const effects = []
+  let layout
+  const dialog = {
+    focus() {},
+    contains: () => false,
+    getBoundingClientRect() {
+      const { top, bottom, left, width, height } = layout
+      return { left, right: left + width, top: top ?? viewport.innerHeight - bottom - (height ?? 320) }
+    },
+  }
   const react = {
     createElement(type, props, ...children) {
       if (props?.className === 'dsh-po-trigger') props.ref.current = anchor
+      if (props?.role === 'dialog') {
+        layout = props.style
+        props.ref.current = dialog
+      }
       return { type, props: props ?? {}, children: children.flat() }
     },
     useCallback: (fn) => fn,
-    useEffect() {},
+    useEffect(setup) { effects.push(setup) },
     useSyncExternalStore: (_, snapshot) => snapshot(),
     useRef(value) {
       const id = cursor++
@@ -47,8 +67,8 @@ async function panel(draft, library = []) {
     },
   }
   runInNewContext(source, {
-    window: { __ModuleLoader__: loader, innerWidth: 1024, innerHeight: 768 },
-    document: { baseURI: 'http://mock.local/dsh/' }, fetch, AbortController, URL, queueMicrotask,
+    window: Object.assign(viewport, { __ModuleLoader__: loader }),
+    document: { ...events, baseURI: 'http://mock.local/dsh/' }, fetch, AbortController, URL, queueMicrotask,
   })
   const model = { current: { provider: 'p', model: 'm' }, groups: [{ id: 'p', models: [{ id: 'm' }] }] }
   plugin.apply({
@@ -64,6 +84,7 @@ async function panel(draft, library = []) {
   const component = slot({ useInput: (select) => select({ draft }) })
   function render() {
     cursor = 0
+    effects.length = 0
     tree = component.type(component.props)
   }
   function nodes(node = tree) {
@@ -94,7 +115,13 @@ async function panel(draft, library = []) {
   render()
   await click('打开提示词优化面板')
   return {
-    click, check, find, requests, set, dictionaries,
+    click, check, find, requests, set, dictionaries, act, listeners, viewport,
+    layout: () => layout,
+    handle: () => nodes().find((node) => node.props.className === 'dsh-po-head-main').props,
+    mountEffects() {
+      const cleanups = effects.map((setup) => setup())
+      return () => cleanups.forEach((cleanup) => cleanup?.())
+    },
     text: () => nodes().flatMap((node) => node.children.filter((child) => typeof child === 'string')).join(' '),
     input: () => nodes().find((node) => node.type === 'input' && node.props.type === 'text'),
     reply: (data, index = requests.length - 1) => act(() => requests[index].reply(data)),
@@ -230,6 +257,84 @@ test('draft and edited results can be titled, and saved rows can be renamed', as
   await ui.click('保存')
   await ui.click('保存')
   assert.deepEqual(ui.requests[3].body, { title: '', taskType: 'agent', prompt: 'edited' })
+})
+
+test('size controls step in both directions, stop at bounds, and preserve the edited prompt', async () => {
+  const ui = await panel('原文')
+  await ui.click('开始优化')
+  await ui.reply({ candidates: [{ prompt: '结果' }] })
+  await ui.set(ui.find('textarea'), '1. 第一项\n2. 第二项')
+  assert.equal(ui.find('details').props.open, undefined)
+  for (const width of [416, 352]) {
+    await ui.click('缩小窗口')
+    assert.equal(ui.layout().width, width)
+  }
+  assert.ok(ui.find('button', '缩小窗口').props.disabled)
+  for (const width of [416, 480, 560, 656, 768, 896]) {
+    await ui.click('放大窗口')
+    const box = ui.layout()
+    assert.equal(box.width, width)
+    assert.ok(box.left >= 12 && box.left + width <= 1012)
+    assert.ok(box.top >= 12 && box.top + box.height <= 756)
+  }
+  assert.ok(ui.find('button', '放大窗口').props.disabled)
+  assert.equal(ui.find('textarea').props.value, '1. 第一项\n2. 第二项')
+  assert.equal(ui.requests.length, 1)
+})
+
+test('title captures one pointer, constrains drag, stops on cancellation, and supports reset', async () => {
+  const ui = await panel('原文')
+  await ui.click('开始优化')
+  await ui.reply({ candidates: [{ prompt: '结果' }] })
+  const captured = []
+  const pointer = {
+    button: 0, isPrimary: true, pointerId: 8, clientX: 140, clientY: 58,
+    currentTarget: { setPointerCapture(id) { captured.push(id) } },
+  }
+  ui.handle().onPointerDown({ ...pointer, button: 2 })
+  ui.handle().onPointerDown(pointer)
+  assert.deepEqual(captured, [8])
+  const move = (clientX, clientY, pointerId = 8) =>
+    ui.act(() => ui.handle().onPointerMove({ pointerId, clientX, clientY }))
+  await move(240, 108, 9)
+  assert.equal(ui.layout().left, 120)
+  await move(240, 108)
+  assert.equal(ui.layout().left, 220)
+  await move(4000, -200)
+  assert.equal(ui.layout().left, 532)
+  assert.equal(ui.layout().top, 12)
+  ui.handle().onPointerCancel(pointer)
+  await move(500, 500)
+  assert.equal(ui.layout().left, 532)
+  const key = (key) => ui.act(() => ui.handle().onKeyDown({ key, preventDefault() {}, stopPropagation() {} }))
+  await key('ArrowLeft')
+  assert.equal(ui.layout().left, 520)
+  await key('Home')
+  assert.equal(ui.layout().left, 120)
+  assert.equal(ui.layout().bottom, 178)
+})
+
+test('review stays visible on composer interaction and floating panels fit the resized viewport', async () => {
+  const ui = await panel('原文')
+  await ui.click('开始优化')
+  await ui.reply({ candidates: [{ prompt: '结果' }] })
+  await ui.click('放大窗口')
+  const cleanup = ui.mountEffects()
+  assert.ok(!ui.listeners.has('scroll'))
+  await ui.act(() => ui.listeners.get('pointerdown')({ target: { closest: (selector) => selector.includes('textarea') } }))
+  assert.equal(ui.find('textarea').props.value, '结果')
+  ui.viewport.innerWidth = 375
+  ui.viewport.innerHeight = 420
+  await ui.act(ui.listeners.get('resize'))
+  assert.equal(ui.layout().width, 351)
+  assert.equal(ui.layout().height, 396)
+  assert.equal(ui.layout().top, 12)
+  assert.ok(ui.find('button', '放大窗口').props.disabled)
+  assert.ok(ui.find('button', '缩小窗口').props.disabled)
+  await ui.act(() => ui.listeners.get('pointerdown')({ target: {} }))
+  assert.equal(ui.find('textarea'), undefined)
+  cleanup()
+  assert.equal(ui.listeners.size, 0)
 })
 
 test('Chinese and English panel keys, substitutions and plugin metadata match', async () => {

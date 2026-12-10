@@ -41,8 +41,11 @@ window.__ModuleLoader__.load({
     const MODES = ['complete', 'polish']
     const BUDGET_PRESETS = ['free', 'standard', 'tight']
 
-    /** Height budget for the popover; it never covers the whole viewport. */
-    const PANEL_WIDTH = 460
+    const PANEL_SIZES = [
+      [352, 432], [416, 492], [480, 552], [560, 624], [656, 704], [768, 792], [896, 896],
+    ]
+    const DEFAULT_SIZE = 2
+    const EDGE = 12
 
     /** Locale dictionaries; `ctx.locale` registers these and resolves the active one. */
     const DICT = {
@@ -52,6 +55,10 @@ window.__ModuleLoader__.load({
         'button.title': '打开提示词优化面板，用当前模型改写草稿',
         'button.aria': '打开提示词优化面板',
         'panel.title': '提示词优化',
+        'panel.move': '拖动窗口，方向键微调，双击或按 Home 复位',
+        'panel.smaller': '缩小窗口',
+        'panel.larger': '放大窗口',
+        'panel.settings': '调整改写选项',
         'panel.using': '使用 {model}',
         'panel.modelLabel': '模型',
         'panel.effortLabel': '强度',
@@ -145,6 +152,10 @@ window.__ModuleLoader__.load({
         'button.title': 'Open the prompt optimization panel to rewrite the draft',
         'button.aria': 'Open the prompt optimization panel',
         'panel.title': 'Prompt optimization',
+        'panel.move': 'Drag to move, use arrow keys to adjust, double-click or press Home to reset',
+        'panel.smaller': 'Shrink panel',
+        'panel.larger': 'Enlarge panel',
+        'panel.settings': 'Rewrite settings',
         'panel.using': 'Using {model}',
         'panel.modelLabel': 'Model',
         'panel.effortLabel': 'Effort',
@@ -263,32 +274,45 @@ window.__ModuleLoader__.load({
 .dsh-po-panel{box-sizing:border-box;display:flex;flex-direction:column;background:var(--dsw-alias-bg-overlay,var(--dsw-alias-bg-layer-1,#fff));border:1px solid var(--dsw-alias-border-l1,rgba(0,0,0,.08));border-radius:14px;box-shadow:var(--dsw-elevation-prominent,0 16px 40px rgba(0,0,0,.18));color:var(--dsw-alias-label-primary,#111);font-family:inherit;font-size:13px;line-height:21px;overflow:hidden;outline:none;animation:dsh-po-in .14s ease-out}
 @keyframes dsh-po-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
 @media (prefers-reduced-motion: reduce){.dsh-po-panel{animation:none}.dsh-po-spinner{animation-duration:2s}}
-.dsh-po-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:13px 14px 3px 16px}
-.dsh-po-head-main{display:flex;align-items:center;gap:7px;min-width:0}
-.dsh-po-head-icon{display:grid;place-items:center;color:var(--dsw-alias-brand-primary,#4c7dfa);flex:none}
+.dsh-po-head{flex:none;display:flex;align-items:center;gap:8px;padding:8px 10px 2px 14px}
+.dsh-po-head-main{display:flex;align-items:center;flex:1;gap:9px;min-width:0;min-height:32px;cursor:grab;touch-action:none;user-select:none;border-radius:6px}
+.dsh-po-head-main:active{cursor:grabbing}
+.dsh-po-grip{flex:none;width:10px;height:16px;color:var(--dsw-alias-label-tertiary,#8a8f98);background:radial-gradient(circle,currentColor 1.15px,transparent 1.4px) 0 center/5px 5px}
+.dsh-po-head-main:hover .dsh-po-grip{color:var(--dsw-alias-label-primary,#111)}
 .dsh-po-title{font-size:14px;font-weight:600;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.dsh-po-close{display:grid;place-items:center;width:24px;height:24px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-tertiary,#8a8f98);cursor:pointer;flex:none}
-.dsh-po-close:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.05));color:var(--dsw-alias-label-primary,#111)}
-.dsh-po-close:focus-visible{outline:none;box-shadow:0 0 0 2px var(--dsw-focus-ring-color,var(--dsw-alias-brand-primary,#4c7dfa))}
-.dsh-po-using{padding:1px 16px 8px;color:var(--dsw-alias-label-tertiary,#8a8f98);font-size:12px;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dsh-po-controls{display:flex;align-items:center;gap:2px}
+.dsh-po-control{display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary,#5f6368);cursor:pointer}
+.dsh-po-control:last-child{margin-left:5px}
+.dsh-po-control:hover:enabled{background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.05));color:var(--dsw-alias-label-primary,#111)}
+.dsh-po-control:disabled{opacity:.38;cursor:default}
+.dsh-po-control:focus-visible,.dsh-po-head-main:focus-visible{outline:2px solid var(--dsw-focus-ring-color,var(--dsw-alias-brand-primary,#4c7dfa));outline-offset:-2px}
+@media (pointer:coarse){.dsh-po-control{width:36px;height:36px}.dsh-po-head-main{min-height:36px}}
+.dsh-po-scroll{display:flex;flex-direction:column;min-height:0;flex:1 1 auto;overflow:auto;overscroll-behavior:contain;padding:12px 0 8px}
+.dsh-po-scroll>*{flex-shrink:0}
+.dsh-po-settings{margin-bottom:10px}
+.dsh-po-settings summary{margin:0 16px;color:var(--dsw-alias-label-secondary,#5f6368);font-size:12px;line-height:22px;cursor:pointer;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.dsh-po-settings summary:hover{color:var(--dsw-alias-label-primary,#111)}
+.dsh-po-settings summary:focus-visible{outline:2px solid var(--dsw-focus-ring-color,var(--dsw-alias-brand-primary,#4c7dfa));outline-offset:2px}
+.dsh-po-settings[open] summary{margin-bottom:10px}
+.dsh-po-using{padding:0 16px 8px;color:var(--dsw-alias-label-secondary,#5f6368);font-size:12px;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dsh-po-picker{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:0 16px 10px}
 .dsh-po-field{display:flex;align-items:center;gap:6px;min-width:0;flex:1 1 160px}
-.dsh-po-field-effort{flex:0 1 118px}
-.dsh-po-field-label{color:var(--dsw-alias-label-tertiary,#8a8f98);font-size:12px;line-height:18px;flex:none;white-space:nowrap}
-.dsh-po-select{box-sizing:border-box;min-width:0;max-width:100%;height:28px;padding:0 6px;border:1px solid var(--dsw-alias-border-l1,rgba(0,0,0,.12));border-radius:var(--dsw-radius-sm,8px);background:var(--dsw-alias-bg-layer-2,rgba(0,0,0,.03));color:var(--dsw-alias-label-primary,#111);font-family:inherit;font-size:12px;line-height:18px;cursor:pointer}
+.dsh-po-field-effort{flex:0 1 136px}
+.dsh-po-field-label{color:var(--dsw-alias-label-secondary,#5f6368);font-size:12px;line-height:18px;flex:none;white-space:nowrap}
+.dsh-po-select{box-sizing:border-box;min-width:0;flex:1;max-width:100%;height:30px;padding:0 6px;border:1px solid var(--dsw-alias-border-l1,rgba(0,0,0,.12));border-radius:var(--dsw-radius-sm,8px);background:var(--dsw-alias-bg-layer-2,rgba(0,0,0,.03));color:var(--dsw-alias-label-primary,#111);font-family:inherit;font-size:12px;line-height:18px;cursor:pointer}
 .dsh-po-select:hover{border-color:var(--dsw-alias-border-l2,rgba(0,0,0,.2))}
 .dsh-po-select:focus-visible{outline:none;box-shadow:0 0 0 2px var(--dsw-focus-ring-color,var(--dsw-alias-brand-primary,#4c7dfa))}
 .dsh-po-select:disabled{opacity:.55;cursor:default}
-.dsh-po-body{flex:1 1 auto;min-height:0;overflow-y:auto;padding:2px 16px 4px;color:var(--dsw-alias-label-primary,#111)}
+.dsh-po-body{display:flex;flex-direction:column;flex:1 0 auto;padding:0 16px;color:var(--dsw-alias-label-primary,#111)}
 .dsh-po-state{display:flex;align-items:center;justify-content:center;gap:8px;min-height:96px;padding:16px 4px;color:var(--dsw-alias-label-secondary,#5f6368);text-align:center}
 .dsh-po-state-error{align-items:flex-start;justify-content:flex-start;min-height:0;text-align:left;padding:6px 0 10px}
 .dsh-po-notice{color:var(--dsw-alias-label-secondary,#5f6368)}
 .dsh-po-state-ready{flex-direction:column;align-items:flex-start;justify-content:flex-start;text-align:left;min-height:0;padding:8px 0 12px;gap:3px}
-.dsh-po-result{display:flex;flex-direction:column;gap:6px}
-.dsh-po-editor{box-sizing:border-box;display:block;width:100%;min-height:132px;max-height:40vh;resize:none;overflow-y:auto;background:var(--dsw-alias-bg-layer-2,rgba(0,0,0,.03));color:inherit;font-family:inherit;font-size:13px;line-height:21px;border:1px solid transparent;border-radius:10px;padding:10px 12px;outline:none}
+.dsh-po-result{display:flex;flex-direction:column;flex:1 0 auto;gap:7px}
+.dsh-po-editor{box-sizing:border-box;display:block;width:100%;flex:1 0 144px;min-height:144px;resize:none;overflow-y:auto;background:var(--dsw-alias-bg-layer-2,rgba(0,0,0,.03));color:inherit;font-family:inherit;font-size:14px;line-height:1.7;tab-size:4;border:1px solid var(--dsw-alias-border-l1,rgba(0,0,0,.1));border-radius:10px;padding:12px 14px;outline:none}
 .dsh-po-editor:focus{border-color:var(--dsw-focus-ring-color,var(--dsw-alias-brand-primary,#4c7dfa))}
 .dsh-po-editor::selection{background:var(--dsw-alias-state-business-primary,#4c7dfa);color:#fff}
-.dsh-po-counts{color:var(--dsw-alias-label-tertiary,#8a8f98);font-size:12px;line-height:18px}
+.dsh-po-counts{color:var(--dsw-alias-label-secondary,#5f6368);font-size:12px;line-height:18px}
 .dsh-po-error{display:flex;flex-direction:column;gap:4px;align-items:flex-start;background:var(--dsw-alias-interactive-bg-hover-danger,rgba(214,54,54,.08));color:var(--dsw-alias-state-error-primary,#c03434);border-radius:10px;padding:9px 11px;width:100%;box-sizing:border-box}
 .dsh-po-error strong{font-weight:600}
 .dsh-po-error span{overflow-wrap:anywhere}
@@ -296,7 +320,7 @@ window.__ModuleLoader__.load({
 .dsh-po-title-edit label{display:flex;flex-direction:column;gap:4px}
 .dsh-po-title-edit .dsh-po-item-actions{justify-content:flex-end}
 .dsh-po-foot,.dsh-po-foot-group{flex-wrap:wrap}
-.dsh-po-foot{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:12px 16px 14px}
+.dsh-po-foot{display:flex;flex:none;align-items:center;justify-content:flex-end;gap:8px;padding:10px 16px 12px;border-top:1px solid var(--dsw-alias-border-l1,rgba(0,0,0,.08))}
 .dsh-po-foot-split{justify-content:space-between}
 .dsh-po-foot-group{display:flex;align-items:center;gap:8px}
 .dsh-po-ghost,.dsh-po-primary{box-sizing:border-box;height:30px;padding:0 13px;border-radius:999px;font-family:inherit;font-size:13px;line-height:20px;font-weight:500;cursor:pointer;border:0;transition:background-color .12s}
@@ -310,8 +334,8 @@ window.__ModuleLoader__.load({
 .dsh-po-spinner-lg{width:16px;height:16px;color:var(--dsw-alias-brand-primary,#4c7dfa)}
 @keyframes dsh-po-spin{to{transform:rotate(360deg)}}
 @media (max-width:720px){.dsh-po-label{display:none}.dsh-po-trigger{padding:0 6px}}
-.dsh-po-tabs{display:flex;align-items:center;gap:2px;padding:0 12px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(0,0,0,.08))}
-.dsh-po-tab{position:relative;box-sizing:border-box;height:30px;padding:0 9px;border:0;background:transparent;color:var(--dsw-alias-label-tertiary,#8a8f98);font-family:inherit;font-size:12px;font-weight:500;line-height:18px;cursor:pointer;border-radius:0}
+.dsh-po-tabs{display:flex;flex:none;align-items:center;gap:4px;padding:0 8px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(0,0,0,.08))}
+.dsh-po-tab{position:relative;box-sizing:border-box;height:34px;padding:0 9px;border:0;background:transparent;color:var(--dsw-alias-label-secondary,#5f6368);font-family:inherit;font-size:13px;font-weight:500;line-height:18px;cursor:pointer;border-radius:0}
 .dsh-po-tab:hover{color:var(--dsw-alias-label-primary,#111)}
 .dsh-po-tab[aria-selected=true]{color:var(--dsw-alias-label-primary,#111)}
 .dsh-po-tab[aria-selected=true]::after{content:'';position:absolute;left:6px;right:6px;bottom:-1px;height:2px;border-radius:2px;background:var(--dsw-alias-brand-primary,#4c7dfa)}
@@ -334,20 +358,20 @@ window.__ModuleLoader__.load({
 .dsh-po-confirm{display:flex;flex-direction:column;gap:5px;padding:7px 9px;border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.16));border-radius:9px;background:var(--dsw-alias-bg-overlay,var(--dsw-alias-bg-layer-1,#fff))}
 .dsh-po-confirm-text{color:var(--dsw-alias-label-secondary,#5f6368);font-size:12px;line-height:18px;overflow-wrap:anywhere}
 .dsh-po-save-note{padding:0 16px 2px;color:var(--dsw-alias-label-tertiary,#8a8f98);font-size:12px;line-height:18px;overflow-wrap:anywhere}
-.dsh-po-options{display:flex;flex-direction:column;gap:6px;padding:2px 16px 10px}
+.dsh-po-options{display:flex;flex-direction:column;gap:9px;padding:0 16px 12px}
 .dsh-po-options-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.dsh-po-field-narrow{flex:0 1 96px}
-.dsh-po-checks{gap:12px}
+.dsh-po-field-narrow{flex:1 1 104px}
+.dsh-po-checks{gap:5px 14px}
 .dsh-po-check{display:inline-flex;align-items:center;gap:5px;color:var(--dsw-alias-label-secondary,#5f6368);font-size:12px;line-height:18px;cursor:pointer}
 .dsh-po-check input{margin:0;accent-color:var(--dsw-alias-brand-primary,#4c7dfa);cursor:pointer}
 .dsh-po-check input:disabled{cursor:default}
 .dsh-po-cands{display:flex;align-items:center;gap:4px;flex-wrap:wrap;padding:2px 0 4px}
-.dsh-po-cand{box-sizing:border-box;height:24px;padding:0 10px;border:1px solid var(--dsw-alias-border-l1,rgba(0,0,0,.12));border-radius:999px;background:transparent;color:var(--dsw-alias-label-secondary,#5f6368);font-family:inherit;font-size:12px;line-height:18px;cursor:pointer}
+.dsh-po-cand{box-sizing:border-box;height:28px;padding:0 10px;border:1px solid var(--dsw-alias-border-l1,rgba(0,0,0,.12));border-radius:999px;background:transparent;color:var(--dsw-alias-label-secondary,#5f6368);font-family:inherit;font-size:12px;line-height:18px;cursor:pointer}
 .dsh-po-cand:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.05));color:var(--dsw-alias-label-primary,#111)}
-.dsh-po-cand[aria-selected=true]{border-color:transparent;background:var(--dsw-alias-button-info-fill,#4c7dfa);color:#fff}
+.dsh-po-cand[aria-selected=true]{border-color:var(--dsw-alias-brand-primary,#4c7dfa);background:var(--dsw-alias-interactive-bg-hover,rgba(76,125,250,.08));color:var(--dsw-alias-label-primary,#111);font-weight:600}
 .dsh-po-cand:focus-visible{outline:none;box-shadow:0 0 0 2px var(--dsw-focus-ring-color,var(--dsw-alias-brand-primary,#4c7dfa))}
 .dsh-po-cand:disabled{opacity:.55;cursor:default}
-.dsh-po-gaps{display:flex;flex-direction:column;gap:3px;padding:2px 0 6px}
+.dsh-po-gaps{display:flex;flex-direction:column;gap:4px;padding:0 0 3px}
 .dsh-po-gaprow{display:flex;align-items:baseline;gap:6px;font-size:12px;line-height:18px}
 .dsh-po-gaptag{flex:none;padding:0 6px;border-radius:6px;background:var(--dsw-alias-bg-layer-2,rgba(0,0,0,.04));color:var(--dsw-alias-label-tertiary,#8a8f98);font-size:11px;line-height:17px}
 .dsh-po-gapitems{color:var(--dsw-alias-label-secondary,#5f6368);overflow-wrap:anywhere}
@@ -540,27 +564,137 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /**
-     * Close glyph for the panel header.
-     * @param {number} size - square size in pixels.
-     * @returns {React.ReactElement} icon element.
-     */
-    function iconClose(size) {
+    function panelControl(label, path, onClick, disabled = false) {
       return h(
-        'svg',
-        {
-          className: 'dsh-po-icon',
-          viewBox: '0 0 24 24',
-          width: size,
-          height: size,
-          fill: 'none',
-          stroke: 'currentColor',
-          strokeWidth: 2,
-          strokeLinecap: 'round',
-          'aria-hidden': true,
-        },
-        h('path', { d: 'M6 6l12 12M18 6L6 18' }),
+        'button',
+        { type: 'button', className: 'dsh-po-control', title: label, 'aria-label': label, onClick, disabled },
+        h('svg', {
+          width: 16, height: 16, viewBox: '0 0 20 20', fill: 'none',
+          stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round', 'aria-hidden': true,
+        }, h('path', { d: path })),
       )
+    }
+
+    function clampToScreen(value, available) {
+      return Math.max(EDGE, Math.min(Math.round(value), available - EDGE))
+    }
+
+    // A fresh panel follows the trigger. Once moved it uses viewport coordinates,
+    // independent of the composer, including while the conversation scrolls.
+    function usePanelLayout(triggerRef, panelRef, open, reviewing) {
+      const [anchor, setAnchor] = useState(null)
+      const [point, setPoint] = useState(null)
+      const [level, setLevel] = useState(DEFAULT_SIZE)
+      const floating = point !== null
+      const drag = useRef(null)
+      const place = useCallback(() => {
+        if (!triggerRef.current) return
+        const { right, top } = triggerRef.current.getBoundingClientRect()
+        setAnchor({ right, top })
+      }, [triggerRef])
+
+      useEffect(() => {
+        if (!open) {
+          drag.current = null
+          return
+        }
+        const onScroll = (event) => {
+          if (event.target instanceof Node && panelRef.current?.contains(event.target)) return
+          place()
+        }
+        window.addEventListener('resize', place)
+        if (!floating) window.addEventListener('scroll', onScroll, true)
+        return () => {
+          window.removeEventListener('resize', place)
+          window.removeEventListener('scroll', onScroll, true)
+        }
+      }, [open, floating, place, panelRef])
+
+      // A floating panel can grow when questions or the saved list arrive.
+      // Constrain its actual height without reserving empty space on short views.
+      const [measuredHeight, setMeasuredHeight] = useState(0)
+      useEffect(() => {
+        if (!open || !panelRef.current || typeof ResizeObserver === 'undefined') return
+        const observer = new ResizeObserver(([entry]) => setMeasuredHeight(entry.target.offsetHeight))
+        observer.observe(panelRef.current)
+        return () => observer.disconnect()
+      }, [open, panelRef])
+
+      const viewportWidth = window.innerWidth
+      const viewportHeight = window.innerHeight
+      // Collapse identical sizes on small displays so each step does useful work.
+      const sizes = PANEL_SIZES.map(([w, h]) => ({
+        width: Math.min(w, viewportWidth - 2 * EDGE),
+        height: Math.min(h, viewportHeight - 2 * EDGE),
+      })).filter((size, i, all) => i === 0 || size.width !== all[i - 1].width || size.height !== all[i - 1].height)
+      const currentLevel = Math.min(level, sizes.length - 1)
+      const { width, height } = sizes[currentLevel]
+      const left = clampToScreen(point?.left ?? (anchor?.right ?? 0) - width, viewportWidth - width)
+      const style = { position: 'fixed', zIndex: 1100, width, left, maxHeight: height }
+      if (point) {
+        const actual = reviewing ? height : Math.min(height, measuredHeight || height)
+        style.top = clampToScreen(point.top, viewportHeight - actual)
+      } else {
+        const above = viewportHeight - (anchor?.top ?? 0) + 10
+        style.bottom = clampToScreen(above, viewportHeight - Math.min(height, 360))
+        style.maxHeight = Math.min(height, viewportHeight - style.bottom - EDGE)
+      }
+      if (reviewing) style.height = style.maxHeight
+
+      function reset() {
+        drag.current = null
+        setPoint(null)
+        setLevel(DEFAULT_SIZE)
+        place()
+      }
+
+      function resize(delta) {
+        const next = currentLevel + delta
+        const nextWidth = sizes[next].width
+        const rect = panelRef.current.getBoundingClientRect()
+        // Keep the controls under the pointer for repeated clicks when space permits.
+        setPoint({ left: rect.right - nextWidth, top: rect.top })
+        setLevel(next)
+      }
+
+      function endDrag(event) {
+        if (drag.current?.id === event.pointerId) drag.current = null
+      }
+
+      const handle = {
+        tabIndex: 0,
+        onPointerDown(event) {
+          if (event.button !== 0 || !event.isPrimary || drag.current) return
+          const rect = panelRef.current.getBoundingClientRect()
+          event.currentTarget.setPointerCapture(event.pointerId)
+          drag.current = { id: event.pointerId, dx: event.clientX - rect.left, dy: event.clientY - rect.top }
+        },
+        onPointerMove(event) {
+          const current = drag.current
+          if (!current || current.id !== event.pointerId) return
+          setPoint({ left: event.clientX - current.dx, top: event.clientY - current.dy })
+        },
+        onPointerUp: endDrag,
+        onPointerCancel: endDrag,
+        onLostPointerCapture: endDrag,
+        onDoubleClick: reset,
+        onKeyDown(event) {
+          const directions = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
+          if (event.key !== 'Home' && !Object.hasOwn(directions, event.key)) return
+          event.preventDefault()
+          event.stopPropagation()
+          if (event.key === 'Home') return reset()
+          const [dx, dy] = directions[event.key]
+          const rect = panelRef.current.getBoundingClientRect()
+          const step = event.shiftKey ? 48 : 12
+          setPoint({ left: rect.left + step * dx, top: rect.top + step * dy })
+        },
+      }
+      return {
+        place, handle, resize, style: anchor && style,
+        smallest: currentLevel === 0,
+        largest: currentLevel === sizes.length - 1,
+      }
     }
 
     /**
@@ -700,7 +834,6 @@ window.__ModuleLoader__.load({
       const locale = props.locale
       const triggerRef = useRef(null)
       const panelRef = useRef(null)
-      const editorRef = useRef(null)
       const focusedRef = useRef(false)
       const abortRef = useRef(null)
       const seqRef = useRef(0)
@@ -719,7 +852,6 @@ window.__ModuleLoader__.load({
       const [phase, setPhase] = useState('idle')
       const [errorText, setErrorText] = useState('')
       const [meta, setMeta] = useState(null)
-      const [placement, setPlacement] = useState(null)
 
       // Saved prompts: `view` selects the tab, `library` is the last list the
       // host returned, and the two pending ids drive the inline confirms.
@@ -789,17 +921,8 @@ window.__ModuleLoader__.load({
       const getLocale = useCallback(() => locale.getLocale(), [locale])
       useSyncExternalStore(subscribeLocale, getLocale)
 
-      const place = useCallback(() => {
-        const trigger = triggerRef.current
-        if (trigger === null) return
-        const rect = trigger.getBoundingClientRect()
-        const viewportWidth = window.innerWidth
-        const width = Math.min(PANEL_WIDTH, Math.max(280, viewportWidth - 24))
-        const left = Math.min(Math.max(12, rect.right - width), Math.max(12, viewportWidth - width - 12))
-        const bottom = Math.max(12, window.innerHeight - rect.top + 8)
-        const maxHeight = Math.max(220, Math.min(520, rect.top - 24))
-        setPlacement({ left, bottom, width, maxHeight })
-      }, [])
+      const reviewing = view === 'optimize' && phase === 'success' && !titleEdit
+      const { place, handle, style, resize, smallest, largest } = usePanelLayout(triggerRef, panelRef, open, reviewing)
 
       const cancelRequest = useCallback(() => {
         seqRef.current++
@@ -1166,14 +1289,14 @@ window.__ModuleLoader__.load({
         }, (error) => setSaveNote(t('budget.failed', { error })))
       }
 
-      // Anchor, outside-dismiss, Escape handling, and layout tracking while open.
+      // Let the user select or scroll the original text alongside the result.
       useEffect(() => {
         if (!open) return undefined
-        place()
         const onPointerDown = (event) => {
           const target = event.target
           if (panelRef.current !== null && panelRef.current.contains(target)) return
           if (triggerRef.current !== null && triggerRef.current.contains(target)) return
+          if (reviewing && target.closest?.('textarea, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')) return
           close(false)
         }
         const onKeyDown = (event) => {
@@ -1181,33 +1304,13 @@ window.__ModuleLoader__.load({
           event.stopPropagation()
           close(true)
         }
-        const onLayout = (event) => {
-          // Scrolling or resizing inside the panel must not move the panel.
-          if (panelRef.current !== null && event.target instanceof Node && panelRef.current.contains(event.target)) return
-          place()
-        }
         document.addEventListener('pointerdown', onPointerDown, true)
         document.addEventListener('keydown', onKeyDown, true)
-        window.addEventListener('resize', onLayout)
-        window.addEventListener('scroll', onLayout, true)
         return () => {
           document.removeEventListener('pointerdown', onPointerDown, true)
           document.removeEventListener('keydown', onKeyDown, true)
-          window.removeEventListener('resize', onLayout)
-          window.removeEventListener('scroll', onLayout, true)
         }
-      }, [open, place, close])
-
-      // Grow the editor with its text, capped so the panel keeps room for the
-      // actions; the panel body scrolls once the cap is reached.
-      useEffect(() => {
-        if (phase !== 'success') return
-        const editor = editorRef.current
-        if (editor === null) return
-        editor.style.height = 'auto'
-        const cap = Math.round(window.innerHeight * 0.4)
-        editor.style.height = Math.min(editor.scrollHeight, cap) + 'px'
-      }, [edited, phase, titleEdit, view])
+      }, [open, reviewing, close])
 
       useEffect(() => {
         if (!open) {
@@ -1220,7 +1323,7 @@ window.__ModuleLoader__.load({
         // panel leaves focus there instead of pulling it into the dialog.
         if (draftIssue !== null) return
         panelRef.current.focus()
-      }, [open, placement, draftIssue])
+      }, [open, draftIssue])
 
       const busy = open && (phase === 'loading' || (phase === 'clarify' && clarifyState === 'loading') || compressing)
       // Before the first run there is no meta yet, so the caption falls back to
@@ -1319,8 +1422,7 @@ window.__ModuleLoader__.load({
         )
       }
 
-      // Options apply to the next request only; they stay visible on the result
-      // view so a second pass can be tuned without reopening the panel.
+      // The result view groups the next run's settings in a disclosure.
       let settingsBlock = null
       if (open && (phase === 'ready' || phase === 'success') && modelOptions.length > 0) {
         settingsBlock = h(
@@ -1472,7 +1574,6 @@ window.__ModuleLoader__.load({
             : null,
           gapRows.length > 0 ? h('div', { className: 'dsh-po-gaps' }, gapRows) : null,
           h('textarea', {
-            ref: editorRef,
             className: 'dsh-po-editor',
             value: edited,
             readOnly: compressing,
@@ -1918,8 +2019,21 @@ window.__ModuleLoader__.load({
         panelFoot = null
       }
       const noteLine = saveNote ? h('div', { role: 'status', className: 'dsh-po-save-note' }, saveNote) : null
+      let options = null
+      if (view === 'optimize' && !titleEdit) {
+        if (reviewing && picker && !compressing) {
+          options = h('details', { className: 'dsh-po-settings' },
+            h('summary', null, t('panel.settings') + ' · ' + modelText),
+            picker, settingsBlock,
+          )
+        } else if (phase === 'ready' && picker) {
+          options = h(React.Fragment, null, picker, settingsBlock)
+        } else if (modelText) {
+          options = h('div', { className: 'dsh-po-using' }, t('panel.using', { model: modelText }))
+        }
+      }
       const panel =
-        open && placement !== null
+        open && style !== null
           ? ReactDOM.createPortal(
               h(
                 'div',
@@ -1931,44 +2045,31 @@ window.__ModuleLoader__.load({
                   'aria-label': t('panel.title'),
                   'aria-busy': busy || saving || libraryPhase === 'loading',
                   tabIndex: -1,
-                  style: {
-                    position: 'fixed',
-                    zIndex: 1100,
-                    left: placement.left,
-                    bottom: placement.bottom,
-                    width: placement.width,
-                    maxHeight: placement.maxHeight,
-                  },
+                  style,
                 },
                 h(
                   'div',
                   { className: 'dsh-po-head' },
                   h(
                     'div',
-                    { className: 'dsh-po-head-main' },
-                    h('span', { className: 'dsh-po-head-icon' }, iconSparkle(15)),
+                    { ...handle, className: 'dsh-po-head-main', role: 'group', title: t('panel.move'), 'aria-label': t('panel.move') },
+                    h('span', { className: 'dsh-po-grip', 'aria-hidden': true }),
                     h('span', { className: 'dsh-po-title' }, t('panel.title')),
                   ),
                   h(
-                    'button',
-                    {
-                      type: 'button',
-                      className: 'dsh-po-close',
-                      title: t('panel.close'),
-                      'aria-label': t('panel.close'),
-                      onClick: () => close(true),
-                    },
-                    iconClose(14),
+                    'div',
+                    { className: 'dsh-po-controls' },
+                    panelControl(t('panel.smaller'), 'M4 10h12', () => resize(-1), smallest),
+                    panelControl(t('panel.larger'), 'M4 10h12M10 4v12', () => resize(1), largest),
+                    panelControl(t('panel.close'), 'M5 5l10 10M15 5L5 15', () => close(true)),
                   ),
                 ),
                 tabs,
-                view === 'optimize' && modelText !== null
-                  ? h('div', { className: 'dsh-po-using' }, t('panel.using', { model: modelText }))
-                  : null,
-                view === 'optimize' && !titleEdit && !compressing ? picker : null,
-                view === 'optimize' && !titleEdit && !compressing ? settingsBlock : null,
-                h('div', { className: 'dsh-po-body' }, panelBody),
-                noteLine,
+                h('div', { className: 'dsh-po-scroll' },
+                  options,
+                  h('div', { className: 'dsh-po-body' }, panelBody),
+                  noteLine,
+                ),
                 panelFoot,
               ),
               document.body,

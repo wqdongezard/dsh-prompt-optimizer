@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Prompt Optimization",
-    "description": "Expand or polish drafts by task in the composer. Long drafts are processed in sections. Ask clarifying questions, compare three approaches in parallel, see matched references, and title or rename saved prompts."
+    "description": "Expand or polish drafts with numbered lines for independent requirements. Move and resize the panel to compare the result with your draft. Supports long drafts, clarifying questions, multiple candidates and saved prompts."
   }
 }

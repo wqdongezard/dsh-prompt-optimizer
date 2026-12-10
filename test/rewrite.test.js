@@ -48,6 +48,16 @@ test('only an explicit empty question list skips clarification', () => {
   assert.equal(parseQuestions(JSON.stringify({ questions: ['问'.repeat(300)] }))[0].length, 240)
 })
 
+test('all modes request readable parallel instructions while preserving dependencies and literal examples', () => {
+  for (const mode of ['complete', 'polish', 'compress']) {
+    const rules = systemPromptFor({ mode, taskType: 'agent' })
+    assert.match(rules, /并列指令.*逐项换行.*连续编号/u)
+    assert.match(rules, /因果.*紧跟.*单一短请求.*原编号/u)
+  }
+  const body = '核对接口。\n\n1. 保留 "id"。\n2. 兼容旧版。\n\n' + markdown
+  assert.equal(parseCandidate('<prompt>\n' + body + '\n</prompt>').prompt, body)
+})
+
 test('modes share one stable prefix and keep completion rules out of polish and compression', () => {
   const request = parseRequest({
     ...base, budget: 12345, examples: [{ prompt: '例子甲' }],
