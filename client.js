@@ -921,7 +921,8 @@ window.__ModuleLoader__.load({
       const getLocale = useCallback(() => locale.getLocale(), [locale])
       useSyncExternalStore(subscribeLocale, getLocale)
 
-      const reviewing = view === 'optimize' && phase === 'success' && !titleEdit
+      const keepOpenOnInput = view === 'optimize' && !titleEdit
+      const reviewing = keepOpenOnInput && phase === 'success'
       const { place, handle, style, resize, smallest, largest } = usePanelLayout(triggerRef, panelRef, open, reviewing)
 
       const cancelRequest = useCallback(() => {
@@ -1289,14 +1290,14 @@ window.__ModuleLoader__.load({
         }, (error) => setSaveNote(t('budget.failed', { error })))
       }
 
-      // Let the user select or scroll the original text alongside the result.
+      // Composer interaction must not dismiss the panel or abort a pending model call.
       useEffect(() => {
         if (!open) return undefined
         const onPointerDown = (event) => {
           const target = event.target
           if (panelRef.current !== null && panelRef.current.contains(target)) return
           if (triggerRef.current !== null && triggerRef.current.contains(target)) return
-          if (reviewing && target.closest?.('textarea, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')) return
+          if (keepOpenOnInput && target.closest?.('textarea, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')) return
           close(false)
         }
         const onKeyDown = (event) => {
@@ -1310,7 +1311,7 @@ window.__ModuleLoader__.load({
           document.removeEventListener('pointerdown', onPointerDown, true)
           document.removeEventListener('keydown', onKeyDown, true)
         }
-      }, [open, reviewing, close])
+      }, [open, keepOpenOnInput, close])
 
       useEffect(() => {
         if (!open) {

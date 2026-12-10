@@ -314,6 +314,40 @@ test('title captures one pointer, constrains drag, stops on cancellation, and su
   assert.equal(ui.layout().bottom, 178)
 })
 
+test('clicking the composer during optimization keeps the same request, selection and result', async () => {
+  const ui = await panel('草稿')
+  await ui.set(ui.find('select', '任务类型'), 'coding')
+  await ui.set(ui.find('select', '深度'), 'polish')
+  await ui.click('开始优化')
+  const cleanup = ui.mountEffects()
+  const request = ui.requests[0]
+  for (const editor of ['textarea', '[contenteditable]', '[role="textbox"]']) {
+    const target = { closest: (selector) => selector.includes(editor) ? target : null }
+    await ui.act(() => ui.listeners.get('pointerdown')({ target }))
+    assert.equal(request.signal.aborted, false)
+    assert.ok(ui.find('button', '取消'))
+  }
+  await ui.reply({ candidates: [{ prompt: '本次改写结果' }] })
+  assert.equal(ui.requests.length, 1)
+  assert.equal(ui.find('textarea').props.value, '本次改写结果')
+  assert.equal(ui.find('select', '任务类型').props.value, 'coding')
+  assert.equal(ui.find('select', '深度').props.value, 'polish')
+  cleanup()
+})
+
+test('composer clicks preserve pending clarification and explicit Escape still aborts it', async () => {
+  const ui = await panel('草稿')
+  await ui.check('先提问再改写')
+  await ui.click('开始优化')
+  const cleanup = ui.mountEffects()
+  await ui.act(() => ui.listeners.get('pointerdown')({ target: { closest: (selector) => selector.includes('textarea') } }))
+  assert.equal(ui.requests[0].signal.aborted, false)
+  await ui.act(() => ui.listeners.get('keydown')({ key: 'Escape', stopPropagation() {} }))
+  assert.equal(ui.requests[0].signal.aborted, true)
+  assert.equal(ui.find('button', '取消'), undefined)
+  cleanup()
+})
+
 test('review stays visible on composer interaction and floating panels fit the resized viewport', async () => {
   const ui = await panel('原文')
   await ui.click('开始优化')
