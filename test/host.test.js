@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { Readable } from 'node:stream'
 import { mkdtemp, readFile, readdir, rm, writeFile, mkdir } from 'node:fs/promises'
-import { join } from 'node:path'
+import path, { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { setImmediate as tick } from 'node:timers/promises'
 import { apply, inject, name } from '../index.js'
@@ -83,16 +83,20 @@ test('failed replacement leaves no temporary file and a failed serialization pre
   assert.deepEqual((await readdir(dir)).sort(), ['blocked', 'library.json'])
 })
 
-async function host(t, llm) {
+async function host(t, llm, services = {}) {
   const { home } = await fixture(t)
   const previous = process.env.DSH_HOME
   let route
   try {
     process.env.DSH_HOME = home
     apply({
-      effect: (setup) => setup(),
+      effect: (setup) => t.after(setup()),
       webServer: { register: (registration) => { route = registration } },
-      connection: { requestRejection: (request) => request.blocked ? 'denied' : undefined },
+      connection: {
+        requestRejection: (request) => request.blocked ? 'denied' : undefined,
+        admit: (request) => ({ peer: { principal: { kind: request.principal } } }),
+      },
+      ...services,
       llm,
     })
   } finally {
@@ -102,12 +106,13 @@ async function host(t, llm) {
   assert.equal(name, 'dsh-prompt-optimizer')
   assert.deepEqual(inject, ['webServer', 'connection', 'llm'])
   assert.equal(route.path, '/' + name)
-  return (path, body, blocked = false) => {
+  return (path, body, blocked = false, principal = 'owner') => {
     const bytes = Buffer.from(JSON.stringify(body ?? null))
     const req = Readable.from([bytes.subarray(0, 13), bytes.subarray(13)])
     req.method = body === undefined ? 'GET' : 'POST'
     req.url = route.path + '/api/' + path
     req.blocked = blocked
+    req.principal = principal
     const res = new EventEmitter()
     res.writeHead = (status) => { res.status = status }
     res.end = (text) => {
@@ -175,3 +180,117 @@ for (const route of ['clarify', 'optimize']) {
     assert.equal(res.writableEnded, undefined)
   })
 }
+
+
+function contextHost() {
+  const cwd = process.platform === 'win32' ? 'E:\\test workspace' : '/test workspace'
+  const calls = { lookups: [], reads: 0, models: [] }
+  let material = 'first acceptance: output reproducible diagnostics'
+  const services = {
+    sessions: { get(id) { calls.lookups.push(id); return { header: { id, cwd } } } },
+    fs: {
+      resolve: (name) => path.isAbsolute(name) ? name : path.join(cwd, name),
+      contains: (_root, target) => target.startsWith(cwd),
+      processPath: (name) => name,
+      stat: (name) => name === cwd ? { type: 'directory' } : { type: 'file', size: Buffer.byteLength(material) },
+      readByteRange: () => { calls.reads++; return Buffer.from(material) },
+    },
+  }
+  const llm = { prepareCall: (config) => ({
+    config,
+    async *stream({ messages, system }) {
+      const text = messages[0].content[0].text
+      calls.models.push({ text, system })
+      const draft = text.split('待改写草稿\n').at(-1).split('\n\n在当前深度内采用以下取向：')[0]
+      yield { type: 'text-delta', text: system.includes('questions') ? '[]' : '<prompt>' + draft + '</prompt>' }
+    },
+  }) }
+  return { services, llm, calls, updateMaterial: (text) => { material = text } }
+}
+
+test('context endpoint returns only statuses and a handle reused by clarify, parallel rewrite and compression', async (t) => {
+  const { services, llm, calls, updateMaterial } = contextHost()
+  const post = await host(t, llm, services)
+  const base = { prompt: '  Read @src/parser.js.', provider: 'p', model: 'm', sessionId: 'current', understandContext: true }
+  const marker = '@src/parser.js'
+  base.references = [{ source: 'reference', appearance: 'file', label: 'parser.js', ref: marker,
+    clipboardText: marker, offset: base.prompt.indexOf(marker), length: marker.length }]
+
+  const disabled = await post('optimize', { ...base, understandContext: false }).done
+  assert.equal(disabled.data.candidates[0].anchors[0].offset, 5)
+  assert.equal(calls.models.length, 1)
+  assert.deepEqual(calls.lookups, [])
+  assert.equal(calls.reads, 0)
+  const unset = await post('context', { ...base, understandContext: false }).done
+  assert.deepEqual(unset.data.statuses, [])
+  const noSources = await post('context', { ...base, prompt: 'Hi @friend', references: [] }).done
+  assert.deepEqual(noSources.data.statuses, [])
+  assert.equal(noSources.data.contextId, undefined)
+  assert.deepEqual(calls.lookups, [])
+  assert.equal((await post('context', base, false, 'viewer').done).status, 403)
+
+  const prepared = await post('context', base).done
+  assert.ok(prepared.data.contextId)
+  assert.deepEqual(prepared.data.statuses, [{ label: 'parser.js', state: 'read' }])
+  assert.doesNotMatch(JSON.stringify(prepared.data), /first acceptance/u)
+  assert.equal(calls.reads, 1)
+  assert.equal(calls.models.length, 1)
+  updateMaterial('new version must not appear until another round')
+  const withContext = { ...base, contextId: prepared.data.contextId }
+  assert.deepEqual((await post('clarify', withContext).done).data.questions, [])
+  const rewrite = await post('optimize', { ...withContext, candidates: 3 }).done
+  assert.deepEqual(rewrite.data.candidates.map(({ prompt }) => prompt), Array(3).fill(base.prompt.trim()))
+  const first = rewrite.data.candidates[0]
+  const compressed = await post('optimize', {
+    ...withContext, prompt: first.prompt, mode: 'compress', budget: 200,
+    references: first.anchors.map(({ native, offset }) => ({ ...native, offset })),
+  }).done
+  assert.equal(compressed.data.candidates[0].prompt, first.prompt)
+  assert.equal(calls.models.length, 6)
+  assert.equal(calls.reads, 1)
+  assert.deepEqual(calls.lookups, ['current'])
+  assert.ok(calls.models.slice(1).every(({ text, system }) =>
+    text.includes('first acceptance') && !text.includes('new version') && !system.includes('first acceptance')))
+
+  const expired = await post('optimize', { ...withContext, model: 'different' }).done
+  assert.equal(expired.data.contextExpired, true)
+  const optedOut = await post('optimize', { ...withContext, understandContext: false }).done
+  assert.equal(optedOut.data.contextExpired, undefined)
+  assert.ok(calls.models.slice(-2).every(({ text }) => !text.includes('first acceptance')))
+  assert.equal(calls.reads, 1)
+  const library = await post('library').done
+  assert.deepEqual(library.data.items, [])
+})
+
+test('native identity must match its visible token before reading or rewriting', async (t) => {
+  const { services, llm, calls } = contextHost()
+  const post = await host(t, llm, services)
+  const marker = '@src/visible.js'
+  const body = { prompt: marker, provider: 'p', model: 'm', sessionId: 'current', understandContext: true,
+    references: [{ source: 'reference', appearance: 'file', label: 'visible.js', ref: '@src/other.js',
+      clipboardText: marker, offset: 0, length: marker.length }] }
+  for (const route of ['context', 'clarify', 'optimize']) assert.equal((await post(route, body).done).status, 400)
+  assert.deepEqual(calls, { lookups: [], reads: 0, models: [] })
+})
+
+test('disconnect during context preparation forwards cancellation and never writes a late response', async (t) => {
+  const { services, llm, calls } = contextHost()
+  let onRead
+  const started = new Promise((resolve) => { onRead = resolve })
+  let late
+  services.fs.readByteRange = (_target, _range, signal) => new Promise((resolve) => {
+    late = resolve
+    onRead(signal)
+  })
+  const post = await host(t, llm, services)
+  const response = post('context', { prompt: 'Read src/parser.js', provider: 'p', model: 'm', sessionId: 'current', understandContext: true })
+  const token = await started
+  response.res.emit('close')
+  await response.done
+  assert.equal(token.aborted, true)
+  late(Buffer.from('late material'))
+  await tick()
+  assert.equal(response.res.writableEnded, undefined)
+  assert.equal(response.res.listenerCount('close'), 0)
+  assert.equal(calls.models.length, 0)
+})

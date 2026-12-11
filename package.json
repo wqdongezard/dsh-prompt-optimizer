@@ -1,6 +1,6 @@
 {
   "name": "dsh-prompt-optimizer",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "description": "Prompt optimization in the DSH composer: rewrite the draft with the selected model, task type and depth, show what changed, offer clarification questions and multiple candidates, and keep a saved prompt library.",
   "private": true,
   "type": "module",
@@ -16,6 +16,8 @@
     "library.js",
     "llm.js",
     "rewrite.js",
+    "references.js",
+    "context.js",
     "client.js",
     "cordis.patch.yml",
     "locale/*.json",

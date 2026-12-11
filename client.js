@@ -34,6 +34,7 @@ window.__ModuleLoader__.load({
 
     /** Clarification route and the option space the panel exposes. */
     const CLARIFY_PATH = 'dsh-prompt-optimizer/api/clarify'
+    const CONTEXT_PATH = 'dsh-prompt-optimizer/api/context'
     const MAX_CANDIDATES = 3
     const EXAMPLE_CHARS = 1800
     const MIN_SIMILARITY = 0.2
@@ -102,6 +103,33 @@ window.__ModuleLoader__.load({
         'options.ask': '先提问再改写',
         'options.multi': '生成多个候选',
         'options.examples': '参考已保存提示词',
+        'options.context': '理解上下文',
+        'options.contextHint': '提交后读取草稿指向的文件、文件夹或会话，将相关片段提供给所选模型。',
+        'context.loading': '正在读取草稿引用的资料…',
+        'context.none': '草稿中没有可解析的来源。',
+        'context.summary': '来源已读 {read} 项，部分读取 {partial} 项，跳过 {skipped} 项',
+        'context.read': '已读',
+        'context.partial': '部分读取',
+        'context.skipped': '跳过',
+        'context.failed': '无法读取引用资料，继续改写草稿。',
+        'context.expired': '资料快照已过期，本次调用使用草稿继续。',
+        'context.reason.missing': '目标不存在',
+        'context.reason.denied': '无访问权限',
+        'context.reason.outside': '目标超出所指目录',
+        'context.reason.noBase': '会话未提供有效工作目录',
+        'context.reason.noSession': '当前会话无法确认',
+        'context.reason.binary': '非 UTF-8 文本',
+        'context.reason.unsupported': '此引用无法读取',
+        'context.reason.example': '位于示例中',
+        'context.reason.budget': '超出读取或保留预算',
+        'context.reason.timeout': '读取超时',
+        'context.reason.filtered': '宿主目录过滤规则或路径限制',
+        'context.reason.empty': '没有可用文本',
+        'context.reason.self': '引用了当前会话',
+        'context.reason.unavailable': '读取失败',
+        'context.invalidResult': '此候选未通过引用校验，显示原稿。请重试。',
+        'context.editedReference': '编辑触及受保护的引用或路径。撤销该修改后即可替换。',
+        'context.invalidCompression': '压缩结果未通过引用校验，已保留压缩前的正文。',
         'options.examplesDisabled': '提示词库为空，先保存几条再用',
         'clarify.heading': '这几个问题的答案会改变改写结果',
         'clarify.hint': '回答会作为改写依据，留空可跳过。',
@@ -199,6 +227,33 @@ window.__ModuleLoader__.load({
         'options.ask': 'Ask first',
         'options.multi': 'Multiple candidates',
         'options.examples': 'Use saved prompts',
+        'options.context': 'Understand context',
+        'options.contextHint': 'On submit, read the files, folders or sessions cited in the draft and send relevant excerpts to the selected model.',
+        'context.loading': 'Reading sources cited in the draft…',
+        'context.none': 'The draft has no recognizable sources.',
+        'context.summary': 'Sources read {read}, partly read {partial}, skipped {skipped}',
+        'context.read': 'Read',
+        'context.partial': 'Partly read',
+        'context.skipped': 'Skipped',
+        'context.failed': 'Could not read cited sources. Rewriting the draft now.',
+        'context.expired': 'The source snapshot expired. This call uses the draft alone.',
+        'context.reason.missing': 'Target does not exist',
+        'context.reason.denied': 'Access denied',
+        'context.reason.outside': 'Target is outside the cited directory',
+        'context.reason.noBase': 'No valid session working directory',
+        'context.reason.noSession': 'Current session could not be verified',
+        'context.reason.binary': 'Not UTF-8 text',
+        'context.reason.unsupported': 'Unsupported source',
+        'context.reason.example': 'Inside an example',
+        'context.reason.budget': 'Read or excerpt limit reached',
+        'context.reason.timeout': 'Read timed out',
+        'context.reason.filtered': 'Excluded by folder or path rules',
+        'context.reason.empty': 'No usable text',
+        'context.reason.self': 'Refers to the current session',
+        'context.reason.unavailable': 'Could not read source',
+        'context.invalidResult': 'This candidate failed reference validation. The original draft is shown. Try again.',
+        'context.editedReference': 'An edit touched a protected reference or path. Undo the change to replace the draft.',
+        'context.invalidCompression': 'Compression failed reference validation. The previous text was kept.',
         'options.examplesDisabled': 'The library is empty; save a prompt first',
         'clarify.heading': 'These answers change the rewrite',
         'clarify.hint': 'Answers guide the rewrite. Leave a field blank to skip it.',
@@ -365,6 +420,13 @@ window.__ModuleLoader__.load({
 .dsh-po-check{display:inline-flex;align-items:center;gap:5px;color:var(--dsw-alias-label-secondary,#5f6368);font-size:12px;line-height:18px;cursor:pointer}
 .dsh-po-check input{margin:0;accent-color:var(--dsw-alias-brand-primary,#4c7dfa);cursor:pointer}
 .dsh-po-check input:disabled{cursor:default}
+.dsh-po-context-options{display:grid;gap:2px}
+.dsh-po-context-help,.dsh-po-context-status{color:var(--dsw-alias-label-secondary,#5f6368);font-size:12px;line-height:18px}
+.dsh-po-context-help{margin-inline-start:18px}
+.dsh-po-context-status{margin:3px 0 8px;overflow-wrap:anywhere}
+.dsh-po-context-status summary{cursor:pointer}
+.dsh-po-context-status ul{margin:4px 0;padding-inline-start:20px}
+.dsh-po-reference-warning{color:var(--dsw-alias-label-primary,#222);font-size:12px;line-height:18px}
 .dsh-po-cands{display:flex;align-items:center;gap:4px;flex-wrap:wrap;padding:2px 0 4px}
 .dsh-po-cand{box-sizing:border-box;height:28px;padding:0 10px;border:1px solid var(--dsw-alias-border-l1,rgba(0,0,0,.12));border-radius:999px;background:transparent;color:var(--dsw-alias-label-secondary,#5f6368);font-family:inherit;font-size:12px;line-height:18px;cursor:pointer}
 .dsh-po-cand:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.05));color:var(--dsw-alias-label-primary,#111)}
@@ -829,6 +891,42 @@ window.__ModuleLoader__.load({
      * @param {object} props - slot standard props plus model resolver, translator, and locale.
      * @returns {React.ReactElement} the trigger and the optional portal.
      */
+    function remapAnchors(previous, next, anchors) {
+      if (!anchors.length || next === previous) return anchors
+      let first = 0
+      const length = Math.min(previous.length, next.length)
+      while (first < length && previous[first] === next[first]) first++
+      let suffix = 0
+      while (suffix < length - first && previous.at(-1 - suffix) === next.at(-1 - suffix)) suffix++
+      const end = previous.length - suffix
+      const delta = next.length - previous.length
+      const shifted = []
+      for (const anchor of anchors) {
+        if (anchor.offset + anchor.clipboardText.length <= first) {
+          shifted.push(anchor)
+        } else if (anchor.offset >= end) {
+          shifted.push({ ...anchor, offset: anchor.offset + delta })
+        } else {
+          return null
+        }
+      }
+      return shifted
+    }
+
+    function candidateOf(result, index, expectedReferences = []) {
+      const verified = Array.isArray(result.anchors) ? result.anchors : []
+      const hasAllNative = verified.filter((anchor) => anchor.native).length === expectedReferences.length
+      return {
+        index: result.index ?? index, text: result.prompt, original: result.prompt, gaps: result.gaps ?? {},
+        anchors: verified, originalAnchors: verified, replaceable: result.replaceable !== false && hasAllNative,
+      }
+    }
+
+    function nativeReferences(candidate) {
+      return candidate?.anchors?.filter((anchor) => anchor.native)
+        .map((anchor) => ({ ...anchor.native, offset: anchor.offset })) ?? []
+    }
+
     function PromptOptimizer(props) {
       const t = props.t
       const locale = props.locale
@@ -837,7 +935,7 @@ window.__ModuleLoader__.load({
       const focusedRef = useRef(false)
       const abortRef = useRef(null)
       const seqRef = useRef(0)
-      const lastPromptRef = useRef('')
+      const roundRef = useRef(null)
       const resolveRef = useRef(props.resolveModels)
       resolveRef.current = props.resolveModels
 
@@ -845,7 +943,8 @@ window.__ModuleLoader__.load({
       const [resolveError, setResolveError] = useState('')
       const [choice, setChoice] = useState(null)
       const modelState = useModelState(modelStore)
-      const draft = props.useInput((snapshot) => snapshot.draft)
+      const input = props.useInput((snapshot) => snapshot)
+      const draft = input.draft
       const inputActions = props.inputActions
 
       const [open, setOpen] = useState(false)
@@ -865,7 +964,7 @@ window.__ModuleLoader__.load({
       const [pendingDelete, setPendingDelete] = useState('')
       const librarySeqRef = useRef(0)
       const [titleEdit, setTitleEdit] = useState(null)
-      const lastAnswersRef = useRef([])
+      const [contextReport, setContextReport] = useState(null)
 
       // Options stay local to this mounted composer. Results keep their own budget.
       const [taskType, setTaskType] = useState('general')
@@ -874,12 +973,15 @@ window.__ModuleLoader__.load({
       const [askFirst, setAskFirst] = useState(false)
       const [multiCandidate, setMultiCandidate] = useState(false)
       const [useExamples, setUseExamples] = useState(false)
+      const [understandContext, setUnderstandContext] = useState(false)
 
       // Candidates are the single source of truth for the result text; the
       // editor edits the active one and writes back on every keystroke.
       const [candidates, setCandidates] = useState([])
       const [activeCandidate, setActiveCandidate] = useState(0)
-      const edited = candidates[activeCandidate]?.text ?? ''
+      const active = candidates[activeCandidate]
+      const edited = active?.text ?? ''
+      const resultValid = active?.replaceable === true && active.anchors !== null
       const [partial, setPartial] = useState(false)
       const [compressing, setCompressing] = useState(false)
 
@@ -934,8 +1036,8 @@ window.__ModuleLoader__.load({
       const close = useCallback((restoreFocus) => {
         cancelRequest()
         librarySeqRef.current++
-        lastPromptRef.current = ''
-        lastAnswersRef.current = []
+        roundRef.current = null
+        setContextReport(null)
         setTitleEdit(null)
         setOpen(false)
         setPhase('idle')
@@ -1033,6 +1135,7 @@ window.__ModuleLoader__.load({
       }, [cancelRequest, t])
 
       const openReady = useCallback(() => {
+        setUnderstandContext(false)
         setOpen(true)
         setPhase('ready')
         setErrorText('')
@@ -1040,7 +1143,55 @@ window.__ModuleLoader__.load({
         place()
       }, [place])
 
-      const begin = useCallback((source, ask = false, answers = []) => {
+      const run = useCallback((round, ask = false, answers = [], noQuestions = false) => {
+        const { base, details, contextId, rewrite } = round
+        round.answers = answers
+        const body = { ...base, contextId }
+        const receive = (data) => {
+          if (data.contextExpired) setContextReport((report) => ({ ...report, expired: true }))
+        }
+        setErrorText('')
+        if (ask) {
+          setPhase('clarify')
+          setClarifyState('loading')
+          setClarifyQuestions([])
+          setClarifyAnswers([])
+          setMeta(details)
+          requestModel(CLARIFY_PATH, body, (data) => {
+            receive(data)
+            if (!Array.isArray(data.questions)) throw new Error(t('panel.unknownError'))
+            if (!data.questions.length) return run(round, false, [], true)
+            const questions = data.questions.filter((question) => typeof question === 'string' && question.trim())
+            if (!questions.length) throw new Error(t('panel.unknownError'))
+            setClarifyQuestions(questions)
+            setClarifyAnswers(questions.map(() => ''))
+            setClarifyState('ready')
+          }, (message) => {
+            setErrorText(message)
+            setClarifyState('error')
+          })
+          return
+        }
+        setPhase('loading')
+        setMeta({ ...details, noQuestions })
+        requestModel(OPTIMIZE_PATH, {
+          ...body, ...rewrite, clarifications: answers.length ? answers : undefined,
+        }, (data) => {
+          receive(data)
+          const items = (data.candidates ?? [])
+            .filter((item) => typeof item?.prompt === 'string' && item.prompt.trim())
+            .map((item, index) => candidateOf(item, index, base.references))
+          if (!items.length) throw new Error(t('panel.unknownError'))
+          setCandidates(items)
+          setPartial(data.partial === true)
+          setPhase('success')
+        }, (message) => {
+          setErrorText(message)
+          setPhase('error')
+        })
+      }, [requestModel, t])
+
+      const begin = useCallback((source, ask = false, occurrences = []) => {
         const prompt = source.trim()
         const { state } = resolveLive()
         const selection = choice ?? state.current ?? effectiveSelection
@@ -1050,8 +1201,6 @@ window.__ModuleLoader__.load({
           setPhase('notice')
           return
         }
-        lastPromptRef.current = prompt
-        lastAnswersRef.current = answers
         setTitleEdit(null)
         setSaveNote('')
         setErrorText('')
@@ -1059,57 +1208,34 @@ window.__ModuleLoader__.load({
         setActiveCandidate(0)
         setPartial(false)
         setCompressing(false)
+        setContextReport(null)
+        const references = occurrences.map(({ source, ref, label, offset, length, clipboardText, appearance, invalid }) =>
+          ({ source, ref, label, offset, length, clipboardText, appearance, invalid }))
         const base = {
-          prompt, taskType, provider: info.selection.provider, model: info.selection.model,
-          effort: info.selection.reasoningEffort,
+          prompt: source, taskType, provider: info.selection.provider, model: info.selection.model,
+          effort: info.selection.reasoningEffort, references: references.length ? references : undefined,
+          sessionId: props.sessionId, understandContext: understandContext || undefined,
         }
-        const before = prompt.length
-        const details = { modelName: info.modelName, effortName: info.effortName, before, taskType }
-        const rewrite = (noQuestions) => {
-          const references = useExamples && libraryPhase === 'ready' ? pickReferences(prompt, library, 2, taskType) : []
-          const budget = budgetFor(budgetPreset, before, mode)
-          const count = multiCandidate ? MAX_CANDIDATES : 1
-          setPhase('loading')
-          setMeta({ ...details, budget, noQuestions, count, references: useExamples ? references : null })
-          const body = {
-            ...base, mode, budget, candidates: count,
-            examples: references.length ? references : undefined,
-            clarifications: answers.length ? answers : undefined,
-          }
-          requestModel(OPTIMIZE_PATH, body, (data) => {
-            const items = (data.candidates ?? [])
-              .filter((item) => typeof item?.prompt === 'string' && item.prompt.trim())
-              .map((item, index) => ({ index: item.index ?? index, text: item.prompt, gaps: item.gaps ?? {} }))
-            if (!items.length) throw new Error(t('panel.unknownError'))
-            setCandidates(items)
-            setPartial(data.partial === true)
-            setPhase('success')
-          }, (message) => {
-            setErrorText(message)
-            setPhase('error')
-          })
-        }
-
-        if (!ask) return rewrite(false)
-        setPhase('clarify')
-        setClarifyState('loading')
-        setClarifyQuestions([])
-        setClarifyAnswers([])
+        const examples = useExamples && libraryPhase === 'ready' ? pickReferences(prompt, library, 2, taskType) : []
+        const budget = budgetFor(budgetPreset, prompt.length, mode)
+        const count = multiCandidate ? MAX_CANDIDATES : 1
+        const details = { modelName: info.modelName, effortName: info.effortName, before: prompt.length, taskType,
+          budget, count, references: useExamples ? examples : null }
+        const round = { base, details, rewrite: { mode, budget, candidates: count, examples: examples.length ? examples : undefined } }
+        roundRef.current = round
+        if (!understandContext) return run(round, ask)
         setMeta(details)
-        requestModel(CLARIFY_PATH, base, (data) => {
-          if (!Array.isArray(data.questions)) throw new Error(t('panel.unknownError'))
-          if (!data.questions.length) return rewrite(true)
-          const questions = data.questions.filter((question) => typeof question === 'string' && question.trim())
-          if (!questions.length) throw new Error(t('panel.unknownError'))
-          setClarifyQuestions(questions)
-          setClarifyAnswers(questions.map(() => ''))
-          setClarifyState('ready')
-        }, (message) => {
-          setErrorText(message)
-          setClarifyState('error')
+        setPhase('reading')
+        requestModel(CONTEXT_PATH, base, (data) => {
+          round.contextId = data.contextId
+          setContextReport(data)
+          run(round, ask)
+        }, () => {
+          setContextReport({ failed: true })
+          run(round, ask)
         })
       }, [choice, effectiveSelection, resolveLive, openReady, taskType, useExamples, library, libraryPhase, mode,
-        budgetPreset, multiCandidate, requestModel, t])
+        budgetPreset, multiCandidate, requestModel, run, props.sessionId, understandContext])
 
       const answerClarify = useCallback(
         (index, value) => {
@@ -1126,18 +1252,18 @@ window.__ModuleLoader__.load({
             if (answer === '') continue
             answers.push({ question: clarifyQuestions[index], answer })
           }
-          begin(lastPromptRef.current, false, answers)
+          const round = roundRef.current
+          if (round) run(round, false, answers)
         },
-        [begin, clarifyAnswers, clarifyQuestions],
+        [run, clarifyAnswers, clarifyQuestions],
       )
 
-      const skipClarify = useCallback(() => {
-        begin(lastPromptRef.current)
-      }, [begin])
-
-      const retryClarify = useCallback(() => {
-        begin(lastPromptRef.current, true)
-      }, [begin])
+      const skipClarify = () => {
+        if (roundRef.current) run(roundRef.current)
+      }
+      const retryClarify = () => {
+        if (roundRef.current) run(roundRef.current, true)
+      }
 
       const draftText = typeof draft === 'string' ? draft : ''
       const draftIssue = draftText.trim() ? null : 'empty'
@@ -1239,8 +1365,11 @@ window.__ModuleLoader__.load({
         })
       }
 
-      const retry = () => begin(lastPromptRef.current || draftText, false, lastAnswersRef.current)
-      const refine = () => begin(edited, askFirst)
+      const retry = () => {
+        const round = roundRef.current
+        if (round) run(round, false, round.answers)
+      }
+      const refine = () => begin(edited, askFirst, nativeReferences(active))
 
       // Manual override: pick a different catalog row (and effort) for this and
       // later runs. The session's own selection stays untouched.
@@ -1267,26 +1396,38 @@ window.__ModuleLoader__.load({
       )
 
       const replace = useCallback(() => {
-        if (phase !== 'success') return
-        if (edited.trim() === '') return
-        inputActions.setDraft(edited)
+        if (phase !== 'success' || !resultValid || !edited.trim()) return
+        if (input.phase !== undefined && input.phase !== 'plain') return
+        if (active.anchors.some(({ offset, clipboardText }) =>
+          edited.slice(offset, offset + clipboardText.length) !== clipboardText)) return
+        const references = nativeReferences(active)
+        // Harness's facade delegates the DraftSnapshot overload to restoreDraft.
+        inputActions.setDraft(references.length ? { text: edited, references } : edited)
+        inputActions.persistDraft?.()
         close(true)
-      }, [phase, edited, inputActions, close])
+      }, [phase, resultValid, edited, input.phase, active, inputActions, close])
 
       const compressCurrent = () => {
-        const text = edited.trim()
+        const round = roundRef.current
         const target = meta?.budget
-        if (!text || compressing || target === undefined || !effectiveInfo) return
-        const { provider, model, reasoningEffort } = effectiveInfo.selection
-        const body = { prompt: text, provider, model, effort: reasoningEffort, mode: 'compress', budget: target }
+        if (!resultValid || !edited.trim() || compressing || target === undefined || !round) return
+        const references = nativeReferences(active)
+        const body = {
+          ...round.base, mode: 'compress', budget: target, prompt: edited,
+          references: references.length ? references : undefined, contextId: round.contextId,
+        }
         setCompressing(true)
         setSaveNote('')
         requestModel(OPTIMIZE_PATH, body, (data) => {
           const first = data.candidates?.[0]
           if (typeof first?.prompt !== 'string' || !first.prompt.trim()) throw new Error(t('panel.unknownError'))
-          setCandidates((previous) => previous.map((item, index) => index === activeCandidate
-            ? { ...item, text: first.prompt.trim(), gaps: first.gaps ?? {} }
-            : item))
+          if (data.contextExpired) setContextReport((report) => ({ ...report, expired: true }))
+          const compressed = candidateOf({ ...first, index: active.index }, active.index, references)
+          if (!compressed.replaceable) {
+            setSaveNote(t('context.invalidCompression'))
+            return
+          }
+          setCandidates((previous) => previous.map((item, index) => index === activeCandidate ? compressed : item))
         }, (error) => setSaveNote(t('budget.failed', { error })))
       }
 
@@ -1327,7 +1468,7 @@ window.__ModuleLoader__.load({
         panelRef.current.focus()
       }, [open, draftIssue])
 
-      const busy = open && (phase === 'loading' || (phase === 'clarify' && clarifyState === 'loading') || compressing)
+      const busy = open && (phase === 'reading' || phase === 'loading' || (phase === 'clarify' && clarifyState === 'loading') || compressing)
       // Before the first run there is no meta yet, so the caption falls back to
       // the selection the panel would send, making the target model visible
       // while the user decides whether to start.
@@ -1507,10 +1648,25 @@ window.__ModuleLoader__.load({
               h('span', null, t('options.examples')),
             ),
           ),
+          h('div', { className: 'dsh-po-context-options' },
+            h('label', { className: 'dsh-po-check' },
+              h('input', {
+                type: 'checkbox', checked: understandContext, 'aria-description': t('options.contextHint'),
+                onChange: (event) => setUnderstandContext(event.target.checked),
+              }),
+              h('span', null, t('options.context')),
+            ),
+            h('div', { className: 'dsh-po-context-help' }, t('options.contextHint')),
+          ),
         )
       }
       let body = null
-      if (phase === 'loading') {
+      if (phase === 'reading') {
+        body = h('div', { className: 'dsh-po-state' },
+          h('span', { className: 'dsh-po-spinner dsh-po-spinner-lg' }),
+          h('span', { role: 'status' }, t('context.loading')),
+        )
+      } else if (phase === 'loading') {
         body = h(
           'div',
           { className: 'dsh-po-state' },
@@ -1518,7 +1674,6 @@ window.__ModuleLoader__.load({
           h('span', { role: 'status' }, [meta.noQuestions && t('clarify.none'), t('panel.loading')].filter(Boolean).join(' ')),
         )
       } else if (phase === 'success') {
-        const active = candidates[activeCandidate]
         const gaps = active !== undefined && active.gaps !== null && typeof active.gaps === 'object' ? active.gaps : {}
         const gapRows = []
         for (const pair of [
@@ -1575,17 +1730,24 @@ window.__ModuleLoader__.load({
               }, meta.references.length ? t('gaps.used', { count: meta.references.length }) : t('gaps.none'))
             : null,
           gapRows.length > 0 ? h('div', { className: 'dsh-po-gaps' }, gapRows) : null,
+          !resultValid ? h('div', { className: 'dsh-po-reference-warning', role: 'status' },
+            t(active?.replaceable ? 'context.editedReference' : 'context.invalidResult')) : null,
           h('textarea', {
             className: 'dsh-po-editor',
             value: edited,
-            readOnly: compressing,
+            readOnly: compressing || active?.replaceable === false,
             spellCheck: false,
             'aria-label': t('panel.editorLabel'),
             onChange: (event) => {
               const value = event.target.value
               setSaveNote('')
               setCandidates((previous) =>
-                previous.map((item, position) => (position === activeCandidate ? { ...item, text: value } : item)),
+                previous.map((item, position) => {
+                  if (position !== activeCandidate) return item
+                  const anchors = (item.anchors && remapAnchors(item.text, value, item.anchors)) ??
+                    remapAnchors(item.original, value, item.originalAnchors)
+                  return { ...item, text: value, anchors }
+                }),
               )
             },
           }),
@@ -1601,7 +1763,7 @@ window.__ModuleLoader__.load({
                 h('span', null, t('budget.over', { count: edited.length - budget })),
                 h(
                   'button',
-                  { type: 'button', className: 'dsh-po-mini', disabled: compressing, onClick: compressCurrent },
+                  { type: 'button', className: 'dsh-po-mini', disabled: compressing || !resultValid, onClick: compressCurrent },
                   compressing ? t('budget.compressing') : t('budget.compress'),
                 ),
               )
@@ -1698,7 +1860,7 @@ window.__ModuleLoader__.load({
             },
           }, t('panel.cancel')),
         )
-      } else if (phase === 'loading') {
+      } else if (phase === 'loading' || phase === 'reading') {
         foot = h(
           'div',
           { className: 'dsh-po-foot' },
@@ -1716,7 +1878,7 @@ window.__ModuleLoader__.load({
               {
                 type: 'button',
                 className: 'dsh-po-ghost',
-                disabled: saving || edited.trim() === '',
+                disabled: saving || !resultValid || edited.trim() === '',
                 onClick: () => editTitle(edited),
               },
               t('save.action'),
@@ -1726,18 +1888,21 @@ window.__ModuleLoader__.load({
               {
                 type: 'button',
                 className: 'dsh-po-ghost',
-                disabled: edited.trim() === '',
+                disabled: !resultValid || edited.trim() === '',
                 onClick: refine,
               },
               t('panel.regenerate'),
             ),
+            active?.replaceable === false ? h('button', {
+              type: 'button', className: 'dsh-po-ghost', onClick: retry,
+            }, t('panel.retry')) : null,
           ),
           h(
             'button',
             {
               type: 'button',
               className: 'dsh-po-primary',
-              disabled: edited.trim() === '',
+              disabled: !resultValid || edited.trim() === '' || (input.phase !== undefined && input.phase !== 'plain'),
               onClick: replace,
             },
             t('panel.replace'),
@@ -1781,7 +1946,7 @@ window.__ModuleLoader__.load({
               type: 'button',
               className: 'dsh-po-primary',
               disabled: effectiveSelection === null || draftIssue !== null,
-              onClick: () => begin(draftText, askFirst),
+              onClick: () => begin(draftText, askFirst, input.occurrences),
             },
             t('panel.start'),
           ),
@@ -2020,6 +2185,24 @@ window.__ModuleLoader__.load({
         )
         panelFoot = null
       }
+      function renderContextReport() {
+        if (!contextReport) return null
+        const { statuses = [], omitted = 0, expired, failed } = contextReport
+        const notice = expired ? 'context.expired' : failed ? 'context.failed' : null
+        if (!statuses.length && !omitted) return h('div', { role: 'status', className: 'dsh-po-context-status' },
+          t(notice ?? 'context.none'))
+        const counts = { read: 0, partial: 0, skipped: omitted }
+        for (const { state } of statuses) counts[state]++
+        return h('div', { className: 'dsh-po-context-status' },
+          notice ? h('div', { role: 'status' }, t(notice)) : null,
+          h('details', null,
+            h('summary', null, h('span', { role: 'status' }, t('context.summary', counts))),
+            h('ul', null, statuses.map(({ label, state, reason }, index) => h('li', { key: index },
+              label + ' · ' + t('context.' + state) + (reason ? ' · ' + t('context.reason.' + reason) : ''),
+            )), omitted ? h('li', null, t('context.reason.budget') + ' · ' + omitted) : null),
+          ),
+        )
+      }
       const noteLine = saveNote ? h('div', { role: 'status', className: 'dsh-po-save-note' }, saveNote) : null
       let options = null
       if (view === 'optimize' && !titleEdit) {
@@ -2069,7 +2252,7 @@ window.__ModuleLoader__.load({
                 tabs,
                 h('div', { className: 'dsh-po-scroll' },
                   options,
-                  h('div', { className: 'dsh-po-body' }, panelBody),
+                  h('div', { className: 'dsh-po-body' }, view === 'optimize' && !titleEdit ? renderContextReport() : null, panelBody),
                   noteLine,
                 ),
                 panelFoot,

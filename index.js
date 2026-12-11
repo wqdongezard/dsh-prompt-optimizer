@@ -1,6 +1,8 @@
 import { json } from 'node:stream/consumers'
 import { createLibrary, LibraryConflict, TITLE_LIMIT } from './library.js'
 import { clarify, optimizeAll, TimeoutError } from './llm.js'
+import { collectContext, createSnapshots } from './context.js'
+import { draftReferences } from './references.js'
 import { EXAMPLE_CHARS, isTaskType, QUESTION_CHARS } from './rewrite.js'
 
 export const name = 'dsh-prompt-optimizer'
@@ -66,7 +68,8 @@ function boundedInteger(value, min, max) {
 
 export function parseRequest(body) {
   if (body === null || typeof body !== 'object') return { error: '请求格式不正确' }
-  const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : ''
+  const raw = typeof body.prompt === 'string' ? body.prompt : ''
+  const prompt = raw.trim()
   if (prompt === '') return { error: '提示词为空' }
   const provider = boundedText(body.provider, 200)
   const model = boundedText(body.model, 200)
@@ -102,10 +105,19 @@ export function parseRequest(body) {
     }
   }
 
-  return { prompt, provider, model, taskType, mode, effort, budget, candidates, examples, clarifications }
+  const leading = raw.length - raw.trimStart().length
+  const references = draftReferences(prompt, Array.isArray(body.references) ? body.references
+    .filter((entry) => Number.isSafeInteger(entry?.offset))
+    .map((entry) => ({ ...entry, offset: entry.offset - leading })) : [])
+  if (Array.isArray(body.references) && references.length !== body.references.length) {
+    return { error: '草稿引用与文本不一致，请重新打开优化面板' }
+  }
+  return { prompt, provider, model, taskType, mode, effort, budget, candidates, examples, clarifications, references,
+    sessionId: boundedText(body.sessionId, 512), contextId: boundedText(body.contextId, 64),
+    understandContext: body.understandContext === true }
 }
 
-async function handleModel(ctx, res, body, asking) {
+async function handleModel(ctx, res, body, operation, snapshots) {
   const request = parseRequest(body)
   if (request.error) return writeError(res, 400, request.error)
   if (res.destroyed || res.writableEnded) return
@@ -115,12 +127,25 @@ async function handleModel(ctx, res, body, asking) {
   }
   res.once('close', onClose)
   try {
-    const result = asking
-      ? await clarify(ctx, request, controller.signal)
-      : await optimizeAll(ctx, request, controller.signal)
-    if (controller.signal.aborted) return
-    const payload = asking ? { questions: result } : { candidates: result.items, partial: result.partial }
-    writeJson(res, 200, { ok: true, ...payload })
+    const signal = controller.signal
+    if (operation === 'context') {
+      if (!request.understandContext) return writeJson(res, 200, { ok: true, statuses: [], omitted: 0 })
+      const snapshot = await collectContext(ctx, request, signal)
+      signal.throwIfAborted()
+      return writeJson(res, 200, { ok: true, statuses: snapshot.statuses, omitted: snapshot.omitted,
+        contextId: snapshots.add(request, snapshot) })
+    }
+
+    const useSnapshot = request.understandContext && request.contextId
+    request.sourceSnapshot = useSnapshot ? snapshots.get(request) : undefined
+    const contextExpired = useSnapshot && !request.sourceSnapshot ? { contextExpired: true } : {}
+    if (operation === 'clarify') {
+      const questions = await clarify(ctx, request, signal)
+      if (!signal.aborted) writeJson(res, 200, { ok: true, questions, ...contextExpired })
+    } else {
+      const result = await optimizeAll(ctx, request, signal)
+      if (!signal.aborted) writeJson(res, 200, { ok: true, candidates: result.items, partial: result.partial, ...contextExpired })
+    }
   } catch (error) {
     if (!controller.signal.aborted) writeError(res, error instanceof TimeoutError ? 504 : 502, errorMessage(error))
   } finally {
@@ -128,7 +153,7 @@ async function handleModel(ctx, res, body, asking) {
   }
 }
 
-function routes(ctx, library) {
+function routes(ctx, library, snapshots) {
   return async (req, res) => {
     if (ctx.connection.requestRejection(req) !== undefined) return writeError(res, 403, '请求未通过宿主校验')
     const { pathname } = new URL(req.url ?? '/', 'http://dsh.internal')
@@ -138,10 +163,15 @@ function routes(ctx, library) {
       return writeError(res, 405, '不支持该请求方法')
     }
     const listing = pathname === API + 'library' && method === 'GET'
-    const posts = ['optimize', 'clarify', 'library', 'library/delete']
+    const posts = ['optimize', 'clarify', 'context', 'library', 'library/delete']
     if (!listing && (method !== 'POST' || !posts.some((path) => pathname === API + path))) {
       return writeError(res, 404, '未知接口')
     }
+
+    // Legacy calls keep the existing fence. Reading and reusing materials
+    // also require the host's owner Peer, as do its native file fetch routes.
+    const owner = () => ctx.connection.admit?.(req)?.peer?.principal?.kind === 'owner'
+    if (pathname === API + 'context' && !owner()) return writeError(res, 403, '当前连接无权读取上下文')
 
     // Only authenticated, recognized routes read a body. Decode UTF-8 across
     // network chunks without an extra concatenated Buffer or a draft-size cap.
@@ -155,8 +185,10 @@ function routes(ctx, library) {
       }
       if (!body || typeof body !== 'object') return writeError(res, 400, '请求格式不正确')
     }
-    if (pathname === API + 'optimize' || pathname === API + 'clarify') {
-      return handleModel(ctx, res, body, pathname === API + 'clarify')
+    const operation = pathname.slice(API.length)
+    if (operation === 'optimize' || operation === 'clarify' || operation === 'context') {
+      if (body.contextId && !owner()) return writeError(res, 403, '当前连接无权使用上下文')
+      return handleModel(ctx, res, body, operation, snapshots)
     }
     try {
       if (listing) return writeJson(res, 200, { ok: true, items: await library.list() })
@@ -175,8 +207,12 @@ function routes(ctx, library) {
 }
 
 export function apply(ctx) {
-  ctx.effect(
-    () => ctx.webServer.register({ kind: 'prefix', path: ROUTE_PATH, handler: routes(ctx, createLibrary()) }),
-    'dsh-prompt-optimizer: fenced routes',
-  )
+  ctx.effect(() => {
+    const snapshots = createSnapshots()
+    const dispose = ctx.webServer.register({ kind: 'prefix', path: ROUTE_PATH, handler: routes(ctx, createLibrary(), snapshots) })
+    return () => {
+      snapshots.clear()
+      return dispose?.()
+    }
+  }, 'dsh-prompt-optimizer: fenced routes')
 }

@@ -1,6 +1,10 @@
 import {
   clarifySystemFor, LengthError, parseCandidate, parseQuestions, systemPromptFor, userTextFor,
 } from './rewrite.js'
+import { materialBySection } from './context.js'
+import {
+  protectDraft, protectRange, rangeReferences, referenceBoundary, referenceHints, restoreReferences, showReferenceLabels,
+} from './references.js'
 
 const OUTPUT_TOKENS = 8192
 const CLARIFY_TOKENS = 4096
@@ -94,7 +98,7 @@ function fencedRanges(text) {
   return ranges
 }
 
-export function splitDraft(text) {
+export function splitDraft(text, references = []) {
   if (text.length <= BLOCK_CHARS) return [{ start: 0, end: text.length }]
   const fences = fencedRanges(text)
   let nextFence = 0
@@ -106,6 +110,7 @@ export function splitDraft(text) {
     if (fence && fence.start < end) {
       end = fence.end <= start + BLOCK_CHARS ? fence.end : fence.start
     }
+    end = referenceBoundary(references, end, start)
     ranges.push({ start, end })
     start = end
   }
@@ -114,16 +119,23 @@ export function splitDraft(text) {
 
 function section(request, start, end, asking) {
   const { prompt, budget } = request
-  if (start === 0 && end === prompt.length) return request
+  const references = rangeReferences(request.protectedReferences, start, end)
+  const part = {
+    ...request, prompt: protectRange(prompt, start, end, references), references,
+    sources: request.sectionMaterials.get(start), hints: referenceHints(references),
+  }
+  if (start === 0 && end === prompt.length) return part
+  const nearby = (left, right) => excerpt(protectRange(prompt, left, right,
+    rangeReferences(request.protectedReferences, left, right)).replace(/⟦DSH_REF_[a-f0-9]{12}_\d+⟧/gu, '[原稿引用]'))
   const context = [
     asking ? '只检查当前片段中会影响全局结果的问题，其他片段可能已有说明。'
       : '这是同一份长稿的片段。只返回当前片段的改写，保留衔接和原有层级。不要重复全篇前言、总结或其他片段的要求。补充回答只在相关位置整合。',
-    start === 0 ? '这是开头。' : '前文节选（只读）\n' + excerpt(prompt.slice(0, start)),
-    end === prompt.length ? '这是结尾。' : '下文节选（只读）\n' + excerpt(prompt.slice(end)),
+    start === 0 ? '这是开头。' : '前文节选（只读）\n' + nearby(referenceBoundary(request.protectedReferences, Math.max(0, start - 400), 0), start),
+    end === prompt.length ? '这是结尾。' : '下文节选（只读）\n' + nearby(end, referenceBoundary(request.protectedReferences, Math.min(prompt.length, end + 400), end)),
   ].join('\n')
   const share = (offset) => Math.round(budget * offset / prompt.length)
   return {
-    ...request, context, prompt: prompt.slice(start, end),
+    ...part, context,
     budget: budget === undefined ? undefined : Math.max(1, share(end) - share(start)),
   }
 }
@@ -158,32 +170,66 @@ async function* processSections(request, ranges, signal, asking, run) {
     } catch (error) {
       signal.throwIfAborted()
       if (!lengthFailure(error) || end - start <= MIN_RETRY_CHARS) throw error
-      const middle = boundary(request.prompt, start, Math.floor((end - start) / 2))
+      const middle = referenceBoundary(request.protectedReferences, boundary(request.prompt, start, Math.floor((end - start) / 2)), start)
+      if (middle <= start || middle >= end) throw error
       pending.push({ start: middle, end }, { start, end: middle })
     }
   }
+}
+
+class ReferenceError extends Error {}
+
+function plan(request) {
+  const protectedReferences = protectDraft(request.prompt, request.references)
+  const ranges = splitDraft(request.prompt, protectedReferences)
+  const sectionMaterials = materialBySection(request.sourceSnapshot, request.prompt, ranges, protectedReferences)
+  return { ranges, request: { ...request, protectedReferences, sectionMaterials } }
 }
 
 async function optimizeOne(ctx, request, ranges, signal, index) {
   const system = systemPromptFor(request)
   const gaps = { added: [], changed: [], removed: [] }
   const pieces = []
-  const rewrite = async (part) => parseCandidate(
-    await complete(ctx, request, system, userTextFor(part, index), signal, OUTPUT_TOKENS),
-  )
-  for await (const result of processSections(request, ranges, signal, false, rewrite)) {
-    pieces.push(result.prompt)
-    for (const key of Object.keys(gaps)) {
-      for (const item of result.gaps?.[key] ?? []) {
-        if (gaps[key].length < 6 && !gaps[key].includes(item)) gaps[key].push(item)
-      }
+  const call = async (part, referenceRetry) => {
+    const result = parseCandidate(await complete(ctx, request, system,
+      userTextFor({ ...part, referenceRetry }, index), signal, OUTPUT_TOKENS))
+    if (!restoreReferences(result.prompt, part.references, !part.context)) throw new ReferenceError()
+    return result
+  }
+  let retryAvailable = request.understandContext === true && request.protectedReferences.length > 0
+  const rewrite = async (part) => {
+    try {
+      return await call(part, false)
+    } catch (error) {
+      if (!(error instanceof ReferenceError) || !retryAvailable) throw error
+      retryAvailable = false
+      return call(part, true)
     }
   }
-  return { index, prompt: pieces.join('').trim(), gaps }
+  const invalid = () => ({ index, prompt: request.prompt, gaps: {}, replaceable: false })
+  try {
+    for await (const result of processSections(request, ranges, signal, false, rewrite)) {
+      pieces.push(result.prompt)
+      for (const key of Object.keys(gaps)) {
+        for (const item of result.gaps?.[key] ?? []) {
+          if (gaps[key].length < 6 && !gaps[key].includes(item)) {
+            gaps[key].push(showReferenceLabels(item, request.protectedReferences))
+          }
+        }
+      }
+    }
+  } catch (error) {
+    if (error instanceof ReferenceError) return invalid()
+    throw error
+  }
+  const restored = restoreReferences(pieces.join('').trim(), request.protectedReferences)
+  if (!restored) return invalid()
+  return { index, prompt: restored.prompt, gaps, ...(restored.anchors.length ? { anchors: restored.anchors } : {}) }
 }
 
-export async function optimizeAll(ctx, request, signal, timeouts = {}) {
-  const ranges = splitDraft(request.prompt)
+export async function optimizeAll(ctx, input, signal, timeouts = {}) {
+  signal.throwIfAborted()
+  const { request, ranges } = plan(input)
   const candidateMs = timeouts.candidateMs ?? CALL_TIMEOUT_MS * ranges.length
   const totalMs = timeouts.totalMs ?? TOTAL_TIMEOUT_MS * ranges.length
   const items = []
@@ -208,14 +254,16 @@ export async function optimizeAll(ctx, request, signal, timeouts = {}) {
   return { items: items.sort((a, b) => a.index - b.index), partial: items.length !== count }
 }
 
-export function clarify(ctx, request, signal) {
-  const ranges = splitDraft(request.prompt)
+export function clarify(ctx, input, signal) {
+  signal.throwIfAborted()
+  const { request, ranges } = plan(input)
   const system = clarifySystemFor(request.taskType)
   return withDeadline(signal, CLARIFY_TIMEOUT_MS * ranges.length, async (child) => {
     const questions = new Set()
     const ask = async (part) => {
-      const text = part.context ? part.context + '\n\n当前片段\n' + part.prompt : part.prompt
+      const text = [part.sources, part.context, part.hints, part.prompt].filter(Boolean).join('\n\n')
       return parseQuestions(await complete(ctx, request, system, text, child, CLARIFY_TOKENS))
+        .map((question) => showReferenceLabels(question, part.references))
     }
     for await (const list of processSections(request, ranges, child, true, ask)) {
       for (const question of list) questions.add(question)

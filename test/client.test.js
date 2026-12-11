@@ -8,10 +8,13 @@ const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
 
 // Mount the actual DSH slot using a small hook store. Network replies are
 // released by the test, including stale replies after the signal was aborted.
-async function panel(draft, library = []) {
+async function panel(draft, library = [], occurrences = []) {
   let plugin, slot, dictionaries, cursor, tree
   const hooks = []
   const requests = []
+  const draftWrites = []
+  let persisted = 0
+  let input = { draft, occurrences, phase: 'plain' }
   const listeners = new Map()
   const events = {
     addEventListener(type, fn) { listeners.set(type, fn) },
@@ -81,7 +84,14 @@ async function panel(draft, library = []) {
     },
     modelDirectories: { directoryFor: () => ({ load() {}, store: { getSnapshot: () => model } }) },
   })
-  const component = slot({ useInput: (select) => select({ draft }) })
+  const component = slot({
+    sessionId: 'current',
+    useInput: (select) => select(input),
+    inputActions: {
+      setDraft: (value) => draftWrites.push(JSON.parse(JSON.stringify(value))),
+      persistDraft: () => { persisted++ },
+    },
+  })
   function render() {
     cursor = 0
     effects.length = 0
@@ -104,10 +114,12 @@ async function panel(draft, library = []) {
     assert.ok(!button.props.disabled, 'enabled ' + label)
     return act(button.props.onClick)
   }
+  function checkbox(label) {
+    const text = find('span', label)
+    return nodes().find((node) => node.type === 'label' && node.children.includes(text)).children[0]
+  }
   function check(label) {
-    const input = find('span', label)
-    const parent = nodes().find((node) => node.type === 'label' && node.children.includes(input))
-    return act(() => parent.children[0].props.onChange({ target: { checked: true } }))
+    return act(() => checkbox(label).props.onChange({ target: { checked: true } }))
   }
   function set(node, value) {
     return act(() => node.props.onChange({ target: { value } }))
@@ -115,7 +127,9 @@ async function panel(draft, library = []) {
   render()
   await click('打开提示词优化面板')
   return {
-    click, check, find, requests, set, dictionaries, act, listeners, viewport,
+    click, check, checkbox, find, requests, set, dictionaries, act, listeners, viewport, draftWrites,
+    persisted: () => persisted,
+    changeDraft: (draft, occurrences = []) => act(() => { input = { ...input, draft, occurrences } }),
     layout: () => layout,
     handle: () => nodes().find((node) => node.props.className === 'dsh-po-head-main').props,
     mountEffects() {
@@ -416,4 +430,134 @@ test('Chinese and English panel keys, substitutions and plugin metadata match', 
   const en = await keys('en')
   assert.deepEqual(Object.keys(zh), Object.keys(en))
   assert.deepEqual(Object.keys(zh.meta), Object.keys(en.meta))
+})
+
+
+test('context starts unchecked on each open and opting in never reads before submitting', async () => {
+  const ui = await panel('Read ./src/parser.js')
+  assert.equal(ui.checkbox('理解上下文').props.checked, false)
+  await ui.check('理解上下文')
+  assert.equal(ui.requests.length, 0)
+  assert.equal(ui.checkbox('理解上下文').props.checked, true)
+  await ui.click('关闭')
+  await ui.click('打开提示词优化面板')
+  assert.equal(ui.checkbox('理解上下文').props.checked, false)
+  await ui.click('开始优化')
+  assert.deepEqual(ui.requests.map(({ route }) => route), ['optimize'])
+  assert.equal(ui.requests[0].body.understandContext, undefined)
+})
+
+test('reading stays open on outside input, freezes the draft, and context handles survive answers and compression', async () => {
+  const ui = await panel('Read src/parser.js')
+  const unmount = ui.mountEffects()
+  await ui.check('理解上下文')
+  await ui.check('先提问再改写')
+  await ui.check('生成多个候选')
+  await ui.set(ui.find('select', '长度'), 'tight')
+  await ui.click('开始优化')
+  assert.equal(ui.requests[0].route, 'context')
+  assert.equal(ui.requests[0].body.understandContext, true)
+  assert.equal(ui.requests[0].body.sessionId, 'current')
+  assert.match(ui.text(), /正在读取/u)
+  await ui.act(() => ui.listeners.get('pointerdown')({ target: { closest: () => null } }))
+  assert.ok(ui.find('div', '提示词优化') || ui.find('button', '取消'))
+  assert.equal(ui.requests[0].signal.aborted, false)
+  await ui.changeDraft('A later, unrelated draft')
+  await ui.reply({ contextId: 'round-handle', statuses: [{ label: 'src/parser.js', state: 'partial', reason: 'budget' }] })
+  assert.match(ui.text(), /部分读取 1 项/u)
+  assert.deepEqual(ui.requests.map(({ route }) => route), ['context', 'clarify'])
+  assert.equal(ui.requests[1].body.prompt, 'Read src/parser.js')
+  await ui.reply({ questions: ['How strict?'] })
+  await ui.set(ui.input(), 'strict')
+  await ui.click('按回答改写')
+  assert.equal(ui.requests[2].body.contextId, 'round-handle')
+  assert.equal(ui.requests[2].body.candidates, 3)
+  assert.equal(ui.requests[2].body.prompt, 'Read src/parser.js')
+  const text = 'A'.repeat(420) + ' src/parser.js'
+  await ui.reply({ candidates: [{ prompt: text, anchors: [{ offset: 421, clipboardText: 'src/parser.js' }] }] })
+  await ui.click('压缩到预算')
+  assert.equal(ui.requests[3].body.contextId, 'round-handle')
+  assert.equal(ui.requests[3].body.prompt, text)
+  assert.equal(ui.requests[3].body.budget, 240)
+  assert.equal(ui.requests[3].body.mode, 'compress')
+  await ui.reply({ candidates: [{ prompt: text, replaceable: false }] })
+  assert.match(ui.text(), /压缩结果未通过引用校验/u)
+  assert.equal(ui.find('textarea').props.value, text)
+  unmount()
+})
+
+test('cancelling reading suppresses a late reply and does not start the model', async () => {
+  const ui = await panel('Use docs/spec.md')
+  await ui.check('理解上下文')
+  await ui.click('开始优化')
+  await ui.click('取消')
+  assert.equal(ui.requests[0].signal.aborted, true)
+  await ui.click('打开提示词优化面板')
+  assert.equal(ui.checkbox('理解上下文').props.checked, false)
+  await ui.reply({ contextId: 'late', statuses: [] }, 0)
+  assert.equal(ui.requests.length, 1)
+  assert.doesNotMatch(ui.text(), /正在读取/u)
+})
+
+test('the real replace action supplies the semantic draft, preserving duplicate chips, editable paths and send tokens', async () => {
+  const token = '@[Decision](dsh-session:ImFscGhhIg)'
+  const file = '@src/parser.js'
+  const folder = '@"docs with space/'
+  const path = '"E:\\Work Area\\docs\\acceptance.md"'
+  const draft = 'Apply ' + token + ' and ' + file + ', inspect ' + folder + ' per ' + path + '. Again ' + token
+  const chip = (clipboardText, appearance, label, offset, occurrenceId) =>
+    ({ source: 'reference', ref: clipboardText, appearance, label, offset, length: clipboardText.length, clipboardText, occurrenceId })
+  const occurrences = [
+    chip(token, 'session', 'Decision', draft.indexOf(token), 10),
+    chip(file, 'file', 'parser.js', draft.indexOf(file), 11),
+    chip(folder, 'folder', 'docs with space/', draft.indexOf(folder), 12),
+    chip(token, 'session', 'Decision', draft.lastIndexOf(token), 13),
+  ]
+  const ui = await panel(draft, [], occurrences)
+  await ui.click('开始优化')
+  const sent = ui.requests[0].body
+  assert.equal(sent.references.length, 4)
+  assert.ok(sent.references.every((r) => !Object.hasOwn(r, 'occurrenceId')))
+  const result = 'Goal\n\n' + draft
+  const anchors = sent.references.map((native) => ({
+    offset: native.offset + 6, clipboardText: native.clipboardText, native,
+  }))
+  anchors.splice(3, 0, { offset: result.indexOf(path), clipboardText: path })
+  await ui.reply({ candidates: [{ prompt: result, anchors }] })
+  await ui.set(ui.find('textarea'), result.replace('parser.js', 'broken.js'))
+  assert.match(ui.text(), /编辑触及受保护/u)
+  assert.equal(ui.find('button', '替换原文').props.disabled, true)
+  await ui.set(ui.find('textarea'), result)
+  const edited = 'Review\n' + result
+  await ui.set(ui.find('textarea'), edited)
+  await ui.click('替换原文')
+  assert.equal(ui.persisted(), 1)
+  const written = ui.draftWrites[0]
+  assert.equal(written.text, edited)
+  assert.match(written.text, /"E:\\Work Area\\docs\\acceptance\.md"/u)
+  assert.deepEqual(written.references.map(({ appearance, ref }) => [appearance, ref]),
+    [['session', token], ['file', file], ['folder', folder], ['session', token]])
+  // Harness serializes each chip through the owner codec. The native
+  // reference source emits its ref string and leaves plain text spans intact.
+  let cursor = 0
+  let sendText = ''
+  for (const reference of written.references) {
+    assert.equal(written.text.slice(reference.offset, reference.offset + reference.length), reference.clipboardText)
+    sendText += written.text.slice(cursor, reference.offset) + reference.ref
+    cursor = reference.offset + reference.length
+  }
+  assert.equal(sendText + written.text.slice(cursor), edited)
+})
+
+test('invalid model candidates cannot replace or save the draft and can be retried', async () => {
+  const ui = await panel('Use src/parser.js')
+  await ui.click('开始优化')
+  await ui.reply({ candidates: [{ prompt: 'Use src/parser.js', replaceable: false }] })
+  assert.match(ui.text(), /未通过引用校验/u)
+  assert.equal(ui.find('button', '替换原文').props.disabled, true)
+  assert.equal(ui.find('button', '保存').props.disabled, true)
+  assert.deepEqual(ui.draftWrites, [])
+  await ui.click('重试')
+  assert.equal(ui.requests[1].route, 'optimize')
+  assert.equal(ui.requests[1].body.prompt, 'Use src/parser.js')
 })

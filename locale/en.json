@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Prompt Optimization",
-    "description": "Expand or polish drafts with numbered lines for independent requirements. Move and resize the panel to compare the result with your draft. Supports long drafts, clarifying questions, multiple candidates and saved prompts."
+    "description": "Expand or polish drafts with numbered lines for independent requirements. Move and resize the panel to compare the result with your draft. Optionally read cited files, folders and sessions while preserving the original references. Supports long drafts, clarifying questions, multiple candidates and saved prompts."
   }
 }
