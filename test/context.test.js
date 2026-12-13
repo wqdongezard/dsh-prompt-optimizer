@@ -147,8 +147,9 @@ test('quick and deep use current Harness history on vague drafts and share it ac
   assert.equal(result.partial, false)
   assert.equal(seen.length, 4)
   assert.ok(seen.every(({ text, system }) => text.includes('expected one record') && system.includes('不替用户选择技术路线')))
-  const invalid = await optimizeAll(model(() => tagged('修改 src/other.js。')), round, signal())
-  assert.ok(invalid.items.every((item) => item.replaceable === false))
+  const extra = await optimizeAll(model(() => tagged('修改 src/other.js。')), round, signal())
+  assert.equal(extra.partial, false)
+  assert.ok(extra.items.every((item) => item.prompt === '修改 src/other.js。' && !item.anchors))
 })
 
 test('exploration uses two evidence-driven rounds, local search and only verified workspace files', async (t) => {
@@ -175,13 +176,19 @@ test('exploration uses two evidence-driven rounds, local search and only verifie
   assert.deepEqual(reads.map(({ targetKey }) => path.basename(targetKey)), ['AGENTS.md', 'parser.js', 'worker.js', 'other.js'])
 })
 
-test('automatic reads skip cited files, retain explicit markers and reject invented paths or duplicate evidence', async (t) => {
+test('automatic reads skip cited files and new plain paths never become protected anchors', async (t) => {
   const { ctx, reads } = await activeProject(t)
   const input = { ...request('检查 src/parser.js。'), contextDepth: 'deep' }
   const snapshot = await prepareContext(ctx, input, signal())
   assert.equal(reads.filter(({ targetKey }) => targetKey.endsWith('parser.js')).length, 1)
-  assert.ok(!snapshot.knownPaths.has('src/parser.js'))
-  for (const suffix of [' src/parser.js', ' AGENTS.md AGENTS.md', ' @AGENTS.md', ' ../other.js']) {
+  const before = reads.length
+  const extra = '另见 ../other.js 和 AGENTS.md。'
+  const output = await optimizeAll(model((text) => tagged(extra + draftFrom(text))),
+    { ...input, sourceSnapshot: snapshot }, signal())
+  assert.equal(output.items[0].prompt, extra + input.prompt)
+  assert.deepEqual(output.items[0].anchors, [{ offset: extra.length + 3, clipboardText: 'src/parser.js' }])
+  assert.equal(reads.length, before)
+  for (const suffix of [' src/parser.js', ' `src/parser.js`', ' @AGENTS.md']) {
     const result = await optimizeAll(model((text) => tagged(draftFrom(text) + suffix)),
       { ...input, sourceSnapshot: snapshot }, signal())
     assert.equal(result.items[0].replaceable, false)
@@ -237,6 +244,19 @@ test('current surface fallback retains recent turns, excludes replaced content a
   snapshots.clear()
 })
 
+test('slash-separated prose in drafts can be rewritten and does not trigger reference reads', async () => {
+  const prompt = '调整 UI/UX、输入/输出/边界，支持 Windows/macOS/Linux 和“中文/英文”。日期为 YYYY/MM/DD。'
+  assert.deepEqual(findReferences(prompt), [])
+  const context = await collectContext({ get: () => assert.fail('looked up a prose expression') }, request(prompt), signal())
+  assert.deepEqual(context.statuses, [])
+  const rewritten = '改善界面体验，分别说明输入、输出与边界。'
+  const result = await optimizeAll(model(() => tagged(rewritten)), request(prompt), signal())
+  assert.equal(result.items[0].prompt, rewritten)
+  assert.equal(result.partial, false)
+  assert.deepEqual(findReferences('检查 ./custom/module、src/parser、.git/config 和 @project/folder。')
+    .map(({ raw }) => raw), ['./custom/module', 'src/parser', '.git/config', '@project/folder'])
+})
+
 test('scanner protects exact spelling and ignores emails, URLs, examples, variables and wildcards', () => {
   const absolute = '“E:\\Some Space\\docs\\acceptance.md”'
   const inline = '\x60src/parser\x60'
@@ -272,6 +292,32 @@ test('opt-out keeps native metadata and every path with a single model call and 
   assert.equal(output.anchors[0].native.ref, session)
   assert.equal(output.anchors[1].native.appearance, 'folder')
   assert.ok(output.anchors.every(({ offset, clipboardText }) => output.prompt.slice(offset, offset + clipboardText.length) === clipboardText))
+})
+
+test('new plain paths on both sides of native references do not change their identities or counts', async () => {
+  const file = '@src/parser.js'
+  const session = mention('prior', '讨论')
+  const prompt = '对照 ' + session + '，修复 ' + file + '。'
+  const references = [chip(prompt, session, 'session'), chip(prompt, file, 'file')]
+  const prefix = '🧩 先核对 ../examples/ 和 UI/UX。'
+  const suffix = '另见 `docs/notes.md` 和 README.md。'
+  const input = { ...request(prompt, references), candidates: 3 }
+  const result = await optimizeAll(model((text) => tagged(prefix + draftFrom(text) + suffix)), input, signal())
+  assert.equal(result.partial, false)
+  for (const item of result.items) {
+    assert.equal(item.prompt, prefix + prompt + suffix)
+    assert.deepEqual(item.anchors.map(({ offset, native }) => [offset, native.ref]),
+      references.map(({ offset, ref }) => [prefix.length + offset, ref]))
+  }
+  for (const mutate of [
+    (draft) => draft.replace(/⟦DSH_REF_[^⟧]+⟧/u, ''),
+    (draft) => draft.replace(/⟦DSH_REF_[^⟧]+⟧/u, '⟦DSH_REF_000000000000_0⟧'),
+    (draft) => draft + ' ' + file,
+    (draft) => draft + ' ' + session,
+  ]) {
+    const invalid = await optimizeAll(model((text) => tagged(prefix + mutate(draftFrom(text)) + suffix)), input, signal())
+    assert.ok(invalid.items.every((item) => item.replaceable === false))
+  }
 })
 
 test('same canonical file is read once across native, relative and quoted absolute spellings alongside a native folder and session', async (t) => {
@@ -420,13 +466,13 @@ test('long session samples early requirements and decisions and excludes tools, 
   assert.doesNotMatch(contents, /secret/u)
 })
 
-test('model omissions, rewrites, duplicates and inventions get one retry and stay non-replaceable on failure', async () => {
+test('model omissions, rewrites, duplicates and forged references get one retry and stay non-replaceable on failure', async () => {
   const prompt = '重构 src/parser.js，验收见 "docs/spec.md"。'
   const base = request(prompt)
   for (const mutate of [
     (draft) => draft.replace(/⟦DSH_REF_[^⟧]+⟧/u, ''),
     (draft) => draft.replace(/⟦DSH_REF_[^⟧]+⟧/u, 'src/parser.js'),
-    (draft) => draft + ' 另读 other/spec.md。',
+    (draft) => 'src/parser.js ' + draft,
     (draft) => draft.replace(/(⟦DSH_REF_[^⟧]+⟧)/u, '$1 $1'),
     (draft) => draft + ' ' + mention('invented', '突然新增的会话'),
   ]) {

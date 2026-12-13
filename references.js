@@ -10,6 +10,7 @@ const PATH_SEPARATOR = /[\\/]/u
 const UNC = /^\\\\[^\\?.][^\\/]*[\\/][^\\/]+/u
 const QUOTED_FILENAME = /^[\p{L}\p{N}_. -]+\.(?:mdx?|txt|ya?ml|jsonc?|js|jsx|tsx?|py|toml|ini|html|css|csv|xml|rs|go|sh|ps1|java|sql|pdf)$/iu
 const COMMON_FILENAME = /^(?:readme(?:\.md|\.txt)?|agents\.md|package(?:-lock)?\.json|tsconfig\.json|pyproject\.toml|cargo\.toml|dockerfile|makefile)$/iu
+const PROJECT_DIRECTORY = /^(?:src|lib|apps?|packages|docs?|tests?|scripts|assets|config|public|include|bin)\//u
 const APPEARANCES = new Set(['file', 'folder', 'session'])
 
 function sessionId(uri) {
@@ -57,11 +58,12 @@ function filePath(text, native) {
     /(?:^|[\\/])(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.[^\\/]*)?(?=[\\/]|$)/iu.test(text)) return undefined
   if (native || UNC.test(text) || COMMON_FILENAME.test(text) || /^(?:[A-Za-z]:[\\/]|\.\.?[\\/]|\/[^/])/u.test(text)) return text
   if (/^[\p{L}\p{N}_.-]/u.test(text) && PATH_SEPARATOR.test(text)) {
-    // Ignore bare alternatives and language constructs such as and/or. A
-    // project path like src/parser is accepted along with filenames.
     const segments = text.split(PATH_SEPARATOR).filter(Boolean)
-    if (!/^(?:and\/or|yes\/no|true\/false|input\/output|read\/write|[a-z]\/[a-z])$/iu.test(text) &&
-      (segments.length >= 2 || /[\\/]$/u.test(text)) && segments.every((segment) => /^[\p{L}\p{N}_.@+ -]+$/u.test(segment))) return text
+    const filename = segments.at(-1)
+    const explicit = text.includes('\\') || text.endsWith('/') || PROJECT_DIRECTORY.test(text) ||
+      segments.some((segment) => segment.startsWith('.')) || COMMON_FILENAME.test(filename) ||
+      /\.[\p{L}\p{N}_-]+$/u.test(filename)
+    if (explicit && segments.every((segment) => /^[\p{L}\p{N}_.@+ -]+$/u.test(segment))) return text
   }
   return undefined
 }
@@ -145,7 +147,6 @@ function plainPathToken(word) {
   const value = token.replace(/[.:]+$/u, '')
   if (/^[./-]?\d+(?:[./-]\d+)+$/u.test(value) || value.includes('@')) return undefined
   if (at && !PATH_SEPARATOR.test(value) && !/\.[\p{L}\p{N}_-]+$/u.test(value)) return undefined
-  if (!at && /^[\p{Script=Han}]+\/[\p{Script=Han}]+$/u.test(value)) return undefined
   const path = filePath(value, at)
   return path ? { value: path, marker: (at ? '@' : '') + value, kind: value.endsWith('/') || value.endsWith('\\') ? 'folder' : 'path' } : undefined
 }
@@ -195,8 +196,8 @@ export function findReferences(text, references = []) {
     const at = match[1] !== undefined
     if (start && /[\p{L}\p{N}_@:\/\\]/u.test(text[start - 1]) &&
       (at || /[@:\/\\]/u.test(text[start - 1]))) continue
-    const value = !/^(?:cd|cat|ls|dir|git|rg|node|python|npm|echo|rm|cp|mv|type|Get-Content|Set-Location)\s/iu.test(raw) &&
-      filePath(raw, at ? PATH_SEPARATOR.test(raw) || /\.[\p{L}\p{N}_-]+$/u.test(raw) : QUOTED_FILENAME.test(raw))
+    if (!at && /^(?:cd|cat|ls|dir|git|rg|node|python|npm|echo|rm|cp|mv|type|Get-Content|Set-Location)\s/iu.test(raw)) continue
+    const value = filePath(raw, at ? PATH_SEPARATOR.test(raw) || /\.[\p{L}\p{N}_-]+$/u.test(raw) : QUOTED_FILENAME.test(raw))
     if (value) hits.push({ start, end, kind: 'path', value })
   }
 
@@ -273,8 +274,8 @@ export function referenceHints(entries) {
   return '引用标记（每个占位符按原样保留一次，留在对应要求处）\n' + rows.join('\n')
 }
 
-export function restoreReferences(text, entries, verifyPaths = true, knownPaths) {
-  const restored = restoreExact(text, entries, verifyPaths, knownPaths)
+export function restoreReferences(text, entries, verifyPaths = true) {
+  const restored = restoreExact(text, entries, verifyPaths)
   if (restored || !verifyPaths || !entries.length) return restored
   const paths = new Set(entries.filter((entry) => !entry.native && (entry.kind === 'path' || entry.kind === 'folder'))
     .map((entry) => entry.token))
@@ -286,10 +287,10 @@ export function restoreReferences(text, entries, verifyPaths = true, knownPaths)
     const after = /\p{Script=Han}/u.test(unwrapped[offset + token.length] ?? '') ? ' ' : ''
     return before + token + after
   })
-  return spaced === text ? undefined : restoreExact(spaced, entries, true, knownPaths)
+  return spaced === text ? undefined : restoreExact(spaced, entries, true)
 }
 
-function restoreExact(text, entries, verifyPaths, knownPaths) {
+function restoreExact(text, entries, verifyPaths) {
   const lookup = new Map(entries.map((entry) => [entry.token, entry]))
   const anchors = []
   const plainPieces = []
@@ -310,30 +311,31 @@ function restoreExact(text, entries, verifyPaths, knownPaths) {
   const plain = plainPieces.join('') + suffix
   if (lookup.size || /⟦\s*DSH[_ -]?REF/i.test(plain)) return undefined
   result += suffix
-  if (verifyPaths && !validateReferences(result, anchors, knownPaths)) return undefined
+  if (verifyPaths && !validateReferences(result, anchors)) return undefined
   return { prompt: result, anchors }
 }
 
-export function validateReferences(text, anchors, knownPaths) {
+export function validateReferences(text, anchors) {
+  if (!anchors.length && !text.includes('@') && !text.includes('dsh-session:')) return true
   const native = anchors.filter((entry) => entry.native)
     .map((entry) => ({ ...entry.native, offset: entry.offset }))
   // Reparse the restored spelling too. This catches placeholders joined to
   // adjacent text or wrapped in quotes/fences that change path recognition.
   const actual = findReferences(text, native)
-  const allowed = new Set(knownPaths)
-  for (const item of actual) if (item.native) allowed.delete(item.value)
-  const offsets = new Set(anchors.map((anchor) => anchor.offset))
-  for (const item of actual) if (offsets.has(item.start)) allowed.delete(item.value)
-  let index = 0
+  const expected = new Map(anchors.map((anchor) => [anchor.offset, anchor.clipboardText]))
+  const protectedValues = new Set()
+  const additions = []
   for (const item of actual) {
-    const anchor = anchors[index]
-    if (item.start === anchor?.offset && item.raw === anchor.clipboardText) {
-      index++
-    } else if (item.kind !== 'path' || item.raw.startsWith('@') || !allowed.delete(item.value)) {
-      return false
+    if (expected.has(item.start)) {
+      if (expected.get(item.start) !== item.raw) return false
+      expected.delete(item.start)
+      protectedValues.add(item.value)
+    } else {
+      if (item.raw.startsWith('@') || (item.kind !== 'path' && item.kind !== 'folder')) return false
+      additions.push(item.value)
     }
   }
-  return index === anchors.length
+  return !expected.size && additions.every((value) => !protectedValues.has(value))
 }
 
 export function showReferenceLabels(text, entries) {

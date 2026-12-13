@@ -256,7 +256,6 @@ export async function prepareContext(ctx, request, signal) {
     signal.throwIfAborted()
     if (state.history || state.evidence.length) {
       snapshot.background = '<session-context>\n' + tagSafeJson({ history: state.history, project: state.evidence }) + '\n</session-context>'
-      snapshot.knownPaths = state.used
     }
     return snapshot
   } finally {

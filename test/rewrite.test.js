@@ -180,8 +180,54 @@ test('only failed candidates retry with the same style, even with context disabl
   assert.ok(result.items.every((item) => item.anchors?.length === 1))
 })
 
-test('persistent extra paths stay blocked and do not count as successful candidates', async () => {
-  const ctx = mockLLM(({ text }) => text.includes('精炼直给') ? '另读 other/config.json。' : '检查登录流程。')
+test('plain additions never reject a candidate or trigger a retry across rewrite modes', async () => {
+  const additions = [
+    '请按目标/过程/结果整理，提供 UI/UX 建议。',
+    '比较 Windows/macOS/Linux，使用 Markdown/JSON 输出。',
+    '给出“中文/英文”两个版本，日期使用 YYYY/MM/DD。',
+    '核对 README.md、`index.js` 和 /api/auth。',
+    '在 other/config.json、../output/ 和 "D:\\My Project\\index.ts" 之间比较。',
+    '参考 docs/spec.md，另见 docs/spec.md。联系 me@example.com 或 @小明。',
+  ]
+  for (const mode of ['complete', 'polish', 'compress']) {
+    for (const text of additions) {
+      const ctx = mockLLM(() => '<prompt>' + text + '</prompt>')
+      const result = await optimizeAll(ctx, { ...base, mode }, signal())
+      assert.equal(ctx.calls.length, 1, text)
+      assert.equal(result.partial, false)
+      assert.equal(result.items[0].prompt, text)
+      assert.equal(result.items[0].anchors, undefined)
+    }
+  }
+})
+
+test('new ordinary paths pass in parallel, selective retries and the joined long draft', async () => {
+  const ctx = mockLLM(({ text }) => text.includes('精炼直给') ? '另读 other/config.json。' : '整理 UI/UX 需求。')
+  for (const candidateIndices of [undefined, [0, 2]]) {
+    const output = await optimizeAll(ctx, { ...base, candidates: 3, candidateIndices }, signal())
+    assert.deepEqual(output.items.map((item) => item.index), candidateIndices ?? [0, 1, 2])
+    assert.equal(output.partial, false)
+  }
+  assert.equal(ctx.calls.length, 5)
+  const long = mockLLM(({ slot }) => slot === 0 ? '先检查 src/' : 'main.js，再总结目标/步骤/结果。')
+  const joined = await optimizeAll(long, { ...base, prompt: '字'.repeat(7000) }, signal())
+  assert.equal(long.calls.length, 2)
+  assert.equal(joined.items[0].prompt, '先检查 src/main.js，再总结目标/步骤/结果。')
+  assert.equal(joined.partial, false)
+})
+
+test('fabricated mentions, session links and markers remain blocked on an ordinary draft', async () => {
+  for (const text of ['请看 @src/config.js', '请看 @"docs with space/note.md"', '请看 @"dir with space/file.md"', '引用 dsh-session:ImFiYyI',
+    '代码 `dsh-session:ImFiYyI`', '伪造 ⟦DSH_REF_0123456789ab_0⟧', '残缺 ⟦DSH_REF_']) {
+    const ctx = mockLLM(() => text)
+    const result = await optimizeAll(ctx, base, signal())
+    assert.equal(ctx.calls.length, 2, text)
+    assert.equal(result.items[0].replaceable, false, text)
+  }
+})
+
+test('a fabricated reference blocks only its own candidate', async () => {
+  const ctx = mockLLM(({ text }) => text.includes('精炼直给') ? '另读 @other/config.json。' : '检查登录流程。')
   const result = await optimizeAll(ctx, { ...base, candidates: 3 }, signal())
   assert.equal(ctx.calls.length, 4)
   assert.equal(result.partial, true)

@@ -215,13 +215,12 @@ function plan(request) {
 
 async function optimizeOne(ctx, request, ranges, signal, index) {
   const system = systemPromptFor(request)
-  const knownPaths = request.mode === 'complete' ? request.sourceSnapshot?.knownPaths : undefined
   const gaps = { added: [], changed: [], removed: [] }
   const pieces = []
   const call = async (part, referenceRetry) => {
     const result = parseCandidate(await complete(ctx, request, system,
       userTextFor({ ...part, referenceRetry }, index), signal, OUTPUT_TOKENS))
-    if (!restoreReferences(result.prompt, part.references, !part.context, knownPaths)) throw new ReferenceError()
+    if (!restoreReferences(result.prompt, part.references, !part.context)) throw new ReferenceError()
     return result
   }
   let retryAvailable = true
@@ -256,7 +255,7 @@ async function optimizeOne(ctx, request, ranges, signal, index) {
     if (error instanceof ReferenceError) return invalid()
     throw error
   }
-  const restored = restoreReferences(pieces.join('').trim(), request.protectedReferences, true, knownPaths)
+  const restored = restoreReferences(pieces.join('').trim(), request.protectedReferences)
   if (!restored) return invalid()
   return { index, prompt: restored.prompt, gaps, ...(restored.anchors.length ? { anchors: restored.anchors } : {}) }
 }
