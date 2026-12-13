@@ -1,7 +1,8 @@
 import { json } from 'node:stream/consumers'
 import { createLibrary, LibraryConflict, TITLE_LIMIT } from './library.js'
 import { clarify, optimizeAll, TimeoutError } from './llm.js'
-import { collectContext, createSnapshots } from './context.js'
+import { createSnapshots } from './context.js'
+import { isContextDepth, prepareContext } from './discovery.js'
 import { draftReferences } from './references.js'
 import { EXAMPLE_CHARS, isTaskType, QUESTION_CHARS } from './rewrite.js'
 
@@ -80,6 +81,11 @@ export function parseRequest(body) {
   const effort = boundedText(body.effort, 100)
   const budget = mode === 'polish' ? undefined : boundedInteger(body.budget, 200, Number.MAX_SAFE_INTEGER)
   const candidates = boundedInteger(body.candidates, 1, CANDIDATE_LIMIT) ?? 1
+  if (body.contextDepth !== undefined && !isContextDepth(body.contextDepth)) return { error: '上下文档位不正确' }
+  const indices = body.candidateIndices
+  if (indices !== undefined && (!Array.isArray(indices) || !indices.length || indices.length > candidates ||
+    indices.some((index) => !Number.isInteger(index) || index < 0 || index >= candidates) ||
+    new Set(indices).size !== indices.length)) return { error: '候选编号不正确' }
 
   const examples = []
   if (Array.isArray(body.examples)) {
@@ -113,6 +119,8 @@ export function parseRequest(body) {
     return { error: '草稿引用与文本不一致，请重新打开优化面板' }
   }
   return { prompt, provider, model, taskType, mode, effort, budget, candidates, examples, clarifications, references,
+    ...(indices ? { candidateIndices: indices } : {}),
+    ...(body.understandContext === true && body.contextDepth ? { contextDepth: body.contextDepth } : {}),
     sessionId: boundedText(body.sessionId, 512), contextId: boundedText(body.contextId, 64),
     understandContext: body.understandContext === true }
 }
@@ -130,7 +138,7 @@ async function handleModel(ctx, res, body, operation, snapshots) {
     const signal = controller.signal
     if (operation === 'context') {
       if (!request.understandContext) return writeJson(res, 200, { ok: true, statuses: [], omitted: 0 })
-      const snapshot = await collectContext(ctx, request, signal)
+      const snapshot = await prepareContext(ctx, request, signal)
       signal.throwIfAborted()
       return writeJson(res, 200, { ok: true, statuses: snapshot.statuses, omitted: snapshot.omitted,
         contextId: snapshots.add(request, snapshot) })

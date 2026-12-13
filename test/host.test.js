@@ -161,6 +161,35 @@ test('model routes accept more than 128 KiB, preserve the last section and handl
   assert.deepEqual((await request('clarify', body).done).data, { ok: true, questions: [] })
 })
 
+test('selective retries validate indices, preserve style and report failures outside slot zero', async (t) => {
+  const calls = []
+  const request = await host(t, {
+    prepareCall: () => ({
+      async *stream({ messages }) {
+        const text = messages[0].content[0].text
+        calls.push(text)
+        if (text.includes('边界与验收')) throw new Error('denied')
+        yield { type: 'text-delta', text: '修复登录失败的问题。' }
+      },
+    }),
+  })
+  const retry = (candidateIndices) => request('optimize', {
+    provider: 'p', model: 'm', prompt: '修复登录错误', candidates: 3, candidateIndices,
+  }).done
+  for (const invalid of [[], [3], [-1], [1, 1], ['2'], [0.5], 1]) {
+    assert.equal((await retry(invalid)).status, 400)
+  }
+  assert.equal(calls.length, 0)
+  const result = await retry([2])
+  assert.equal(result.data.partial, false)
+  assert.deepEqual(result.data.candidates.map((item) => item.index), [2])
+  assert.equal(calls.length, 1)
+  assert.match(calls[0], /目标驱动/u)
+  const failed = await retry([1])
+  assert.equal(failed.status, 502)
+  assert.equal(failed.data.error, 'denied')
+})
+
 for (const route of ['clarify', 'optimize']) {
   test(route + ' socket closure aborts the host call and removes listeners', async (t) => {
     const signals = []
@@ -260,6 +289,37 @@ test('context endpoint returns only statuses and a handle reused by clarify, par
   assert.equal(calls.reads, 1)
   const library = await post('library').done
   assert.deepEqual(library.data.items, [])
+})
+
+test('Harness owner can prepare context without citations and reuse it without exposing messages to the browser', async (t) => {
+  const { services, llm, calls } = contextHost()
+  const session = services.sessions.get('current')
+  let reads = 0
+  session.deriveMessages = () => {
+    reads++
+    return [{ role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: 'SESSION_DECISION' }] }]
+  }
+  services.sessions.get = () => session
+  services.fs.listDir = () => []
+  const post = await host(t, llm, services)
+  const base = { prompt: '按刚才的要求继续', provider: 'p', model: 'm', sessionId: 'current',
+    understandContext: true, contextDepth: 'deep' }
+  assert.equal((await post('context', base, false, 'viewer').done).status, 403)
+  assert.equal((await post('context', { ...base, contextDepth: 'constructor' }).done).status, 400)
+  assert.equal(reads, 0)
+  const prepared = await post('context', base).done
+  const { contextId } = prepared.data
+  assert.ok(contextId)
+  assert.doesNotMatch(JSON.stringify(prepared.data), /SESSION_DECISION/u)
+  assert.equal((await post('optimize', { ...base, contextId }, false, 'viewer').done).status, 403)
+  const response = await post('optimize', { ...base, contextId, candidates: 3 }).done
+  assert.equal(response.data.partial, false)
+  assert.equal(reads, 1)
+  assert.equal(calls.models.length, 3)
+  assert.ok(calls.models.every(({ text, system }) => text.includes('SESSION_DECISION') && !system.includes('SESSION_DECISION')))
+  const expired = await post('optimize', { ...base, contextId, contextDepth: 'quick' }).done
+  assert.equal(expired.data.contextExpired, true)
+  assert.doesNotMatch(calls.models.at(-1).text, /SESSION_DECISION/u)
 })
 
 test('native identity must match its visible token before reading or rewriting', async (t) => {

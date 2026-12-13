@@ -1,15 +1,16 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, stat, writeFile, rm, open } from 'node:fs/promises'
+import { mkdtemp, mkdir, stat, writeFile, rm, open, readdir } from 'node:fs/promises'
 import { realpath as resolvePath } from 'node:fs'
 import { promisify } from 'node:util'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { setImmediate as tick } from 'node:timers/promises'
 import { collectContext, CONTEXT_LIMITS, createSnapshots, materialBySection } from '../context.js'
+import { prepareContext } from '../discovery.js'
 import { findReferences, protectDraft } from '../references.js'
-import { optimizeAll, splitDraft } from '../llm.js'
+import { clarify, optimizeAll, splitDraft } from '../llm.js'
 
 const signal = () => new AbortController().signal
 const realpath = promisify(resolvePath)
@@ -47,6 +48,14 @@ async function fixture(t, extra = new Map()) {
     contains,
     processPath: ({ targetKey }) => targetKey,
     processPathFromHostPath: (value) => path.isAbsolute(value) ? value : undefined,
+    async listDir({ targetKey }, token) {
+      token.throwIfAborted()
+      const entries = await readdir(targetKey, { withFileTypes: true })
+      return entries.map((entry) => ({
+        name: entry.name, type: entry.isDirectory() ? 'directory' : 'file',
+        target: { targetKey: path.join(targetKey, entry.name) },
+      }))
+    },
     async stat({ targetKey }) {
       const info = await stat(targetKey)
       return { type: info.isDirectory() ? 'directory' : info.isFile() ? 'file' : 'other', size: info.size }
@@ -86,6 +95,147 @@ const materialsFrom = (text) => {
   const match = /<source-material>\n([^\n]+)\n<\/source-material>/u.exec(text)
   return match ? JSON.parse(match[1]) : []
 }
+
+async function activeProject(t) {
+  const project = await fixture(t)
+  const { ctx, cwd, put } = project
+  const messages = [
+    { role: 'system', content: [{ type: 'text', text: 'hidden system' }] },
+    { role: 'user', source: { kind: 'compact-checkpoint' }, content: [{ type: 'text', text: '保留旧接口' }] },
+    { role: 'user', source: { kind: 'agent-instructions' }, content: [{ type: 'text', text: '禁止提交' }] },
+    { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '修复 parser 重复解析' }] },
+    { role: 'assistant', content: [
+      { type: 'reasoning', text: 'hidden reasoning' },
+      { type: 'text', text: '已经尝试清理缓存，仍然失败。' },
+      { type: 'tool-call', name: 'shell', id: 'test', arguments: '{"command":"node --test","secret":"hidden args"}' },
+    ] },
+    { role: 'tool', toolCallId: 'test', isError: true, content: [
+      { type: 'text', text: 'expected one record, got two\nAPI_KEY=hidden credential' },
+    ] },
+  ]
+  ctx.sessions.get = () => ({ header: { id: 'current', cwd }, deriveMessages: () => messages })
+  await put('AGENTS.md', 'Follow existing project conventions.')
+  await put('src/parser.js', 'function parser() { return doubleRead() }')
+  await put('src/worker.js', 'function doubleRead() { return processTwice() }')
+  await put('src/other.js', 'function processTwice() { return [1,1] }')
+  await put('credentials.json', '{"key":"hidden credential"}')
+  await put('.env', 'hidden environment')
+  return { ...project, messages }
+}
+
+test('quick and deep use current Harness history on vague drafts and share it across all calls', async (t) => {
+  const { ctx, reads, messages } = await activeProject(t)
+  const input = { ...request('把刚才那个问题修好'), contextDepth: 'quick' }
+  const quick = await prepareContext(ctx, input, signal())
+  assert.deepEqual(reads.map((row) => path.basename(row.targetKey)), ['AGENTS.md'])
+  for (const expected of ['保留旧接口', '禁止提交', '重复解析', '清理缓存', 'node --test', 'expected one record', 'conventions']) {
+    assert.ok(quick.background.includes(expected), expected)
+  }
+  assert.doesNotMatch(quick.background, /hidden|credentials|doubleRead/u)
+  const deep = await prepareContext(ctx, { ...input, contextDepth: 'deep' }, signal())
+  assert.match(deep.background, /doubleRead/u)
+  assert.doesNotMatch(deep.background, /processTwice|hidden/u)
+  messages.pop()
+  const seen = []
+  const mock = model((text, system) => {
+    seen.push({ text, system })
+    return system.includes('questions') ? '[]' : tagged('修复 src/parser.js 的重复解析。')
+  })
+  const round = { ...input, contextDepth: 'deep', sourceSnapshot: deep, candidates: 3 }
+  await clarify(mock, round, signal())
+  const result = await optimizeAll(mock, round, signal())
+  assert.equal(result.partial, false)
+  assert.equal(seen.length, 4)
+  assert.ok(seen.every(({ text, system }) => text.includes('expected one record') && system.includes('不替用户选择技术路线')))
+  const invalid = await optimizeAll(model(() => tagged('修改 src/other.js。')), round, signal())
+  assert.ok(invalid.items.every((item) => item.replaceable === false))
+})
+
+test('exploration uses two evidence-driven rounds, local search and only verified workspace files', async (t) => {
+  const { ctx, reads, sibling } = await activeProject(t)
+  const list = ctx.fs.listDir
+  ctx.fs.listDir = async (...args) => [...await list(...args), {
+    name: 'escape.js', type: 'file', target: { targetKey: path.join(sibling, 'escape.js') },
+  }]
+  const plans = []
+  ctx.llm = model((text) => {
+    const input = JSON.parse(text)
+    plans.push(input)
+    if (plans.length === 1) {
+      const [id] = input.choices.find(([, name]) => name === 'src/worker.js')
+      return JSON.stringify({ files: [id, '../escape.js', -1, 5000], terms: [] })
+    }
+    return JSON.stringify({ files: [], terms: ['processTwice'] })
+  }).llm
+  const snapshot = await prepareContext(ctx, { ...request('修复刚才的问题'), contextDepth: 'explore' }, signal())
+  assert.equal(plans.length, 2)
+  assert.match(JSON.stringify(plans[1].evidence), /processTwice/u)
+  assert.doesNotMatch(JSON.stringify(plans), /escape\.js|credentials|hidden/u)
+  assert.match(snapshot.background, /return \[1,1\]/u)
+  assert.deepEqual(reads.map(({ targetKey }) => path.basename(targetKey)), ['AGENTS.md', 'parser.js', 'worker.js', 'other.js'])
+})
+
+test('automatic reads skip cited files, retain explicit markers and reject invented paths or duplicate evidence', async (t) => {
+  const { ctx, reads } = await activeProject(t)
+  const input = { ...request('检查 src/parser.js。'), contextDepth: 'deep' }
+  const snapshot = await prepareContext(ctx, input, signal())
+  assert.equal(reads.filter(({ targetKey }) => targetKey.endsWith('parser.js')).length, 1)
+  assert.ok(!snapshot.knownPaths.has('src/parser.js'))
+  for (const suffix of [' src/parser.js', ' AGENTS.md AGENTS.md', ' @AGENTS.md', ' ../other.js']) {
+    const result = await optimizeAll(model((text) => tagged(draftFrom(text) + suffix)),
+      { ...input, sourceSnapshot: snapshot }, signal())
+    assert.equal(result.items[0].replaceable, false)
+  }
+})
+
+test('late checkpoint and last user request survive a large number of tool messages', async (t) => {
+  const { ctx, messages } = await activeProject(t)
+  messages.unshift(...Array.from({ length: 100 }, () => ({ role: 'assistant', content: [] })))
+  messages.push(...Array.from({ length: 500 }, () => ({
+    role: 'tool', content: [{ type: 'text', text: 'output log'.repeat(100) }],
+  })))
+  const snapshot = await prepareContext(ctx, { ...request('继续'), contextDepth: 'quick' }, signal())
+  assert.match(snapshot.background, /保留旧接口/u)
+  assert.match(snapshot.background, /重复解析/u)
+})
+
+test('invalid exploration output keeps deep context and cancellation aborts model planning', async (t) => {
+  const { ctx } = await activeProject(t)
+  const input = { ...request('修复刚才的问题'), contextDepth: 'explore' }
+  ctx.llm = model(() => 'not a plan').llm
+  const snapshot = await prepareContext(ctx, input, signal())
+  assert.ok(snapshot.statuses.some((status) => status.kind === 'explore' && status.state === 'skipped'))
+  assert.match(snapshot.background, /doubleRead/u)
+  const parent = new AbortController()
+  let announce
+  const started = new Promise((resolve) => { announce = resolve })
+  ctx.llm.prepareCall = (_, child) => {
+    announce(child)
+    return new Promise(() => {})
+  }
+  const pending = prepareContext(ctx, input, parent.signal)
+  const child = await started
+  parent.abort()
+  await assert.rejects(pending, { name: 'AbortError' })
+  assert.ok(child.aborted)
+})
+
+test('current surface fallback retains recent turns, excludes replaced content and binds depth to snapshots', async (t) => {
+  const { ctx } = await fixture(t)
+  const events = [user('hidden stale message'), ...Array.from({ length: 500 }, () => assistant('noise')), user('最后确认目标')]
+  const session = turns(events)
+  session.surface.nodes.shift()
+  ctx.sessions.get = () => ({ ...session, header: { id: 'current' } })
+  const input = { ...request('继续'), contextDepth: 'deep' }
+  const snapshot = await prepareContext(ctx, input, signal())
+  assert.match(snapshot.background, /最后确认目标/u)
+  assert.doesNotMatch(snapshot.background, /hidden/u)
+  const snapshots = createSnapshots()
+  const contextId = snapshots.add(input, snapshot)
+  assert.ok(contextId)
+  assert.equal(snapshots.get({ ...input, contextId, contextDepth: 'explore' }), undefined)
+  snapshots.clear()
+})
 
 test('scanner protects exact spelling and ignores emails, URLs, examples, variables and wildcards', () => {
   const absolute = '“E:\\Some Space\\docs\\acceptance.md”'

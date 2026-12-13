@@ -40,6 +40,7 @@ window.__ModuleLoader__.load({
     const MIN_SIMILARITY = 0.2
     const TASK_TYPES = ['general', 'writing', 'coding', 'analysis', 'agent']
     const MODES = ['complete', 'polish']
+    const CONTEXT_DEPTHS = ['quick', 'deep', 'explore']
     const BUDGET_PRESETS = ['free', 'standard', 'tight']
 
     const PANEL_SIZES = [
@@ -104,14 +105,25 @@ window.__ModuleLoader__.load({
         'options.multi': '生成多个候选',
         'options.examples': '参考已保存提示词',
         'options.context': '理解上下文',
-        'options.contextHint': '提交后读取草稿指向的文件、文件夹或会话，将相关片段提供给所选模型。',
-        'context.loading': '正在读取草稿引用的资料…',
-        'context.none': '草稿中没有可解析的来源。',
+        'options.contextHint': '提交后，将当前对话、工具结果、项目规则和草稿引用的相关节选发给所选模型。',
+        'options.contextDepth': '上下文深度',
+        'options.context.quick': '快速',
+        'options.context.deep': '深入',
+        'options.context.explore': '探索',
+        'options.contextHint.quick': '读取近期对话、工具结果、项目概览、规则和草稿引用，将节选发给所选模型。',
+        'options.contextHint.deep': '结合会话摘要、历史要求和工具结果，查找相关代码、文档、规则和草稿引用，将节选发给所选模型。',
+        'options.contextHint.explore': '在深入模式的基础上，所选模型可再用两轮查阅项目文件、搜索关键词。只读，会额外消耗模型额度。',
+        'context.loading': '正在读取会话和项目资料…',
+        'context.exploring': '正在结合会话探索项目…',
+        'context.source.history': '当前对话与工具记录',
+        'context.source.project': '项目结构',
+        'context.source.explore': '模型探索',
+        'context.none': '未找到可用的会话或项目资料。',
         'context.summary': '来源已读 {read} 项，部分读取 {partial} 项，跳过 {skipped} 项',
         'context.read': '已读',
         'context.partial': '部分读取',
         'context.skipped': '跳过',
-        'context.failed': '无法读取引用资料，继续改写草稿。',
+        'context.failed': '未能读取上下文，将按草稿改写。',
         'context.expired': '资料快照已过期，本次调用使用草稿继续。',
         'context.reason.missing': '目标不存在',
         'context.reason.denied': '无访问权限',
@@ -148,6 +160,7 @@ window.__ModuleLoader__.load({
         'save.title': '标题（选填）',
         'save.auto': '留空使用正文首行，最多 60 字',
         'candidate.partial': '已生成 {count} 个候选，其余超时或生成失败。',
+        'candidate.retry': '重试失败的候选',
         'gaps.added': '补充',
         'gaps.changed': '调整',
         'gaps.removed': '删除',
@@ -228,14 +241,25 @@ window.__ModuleLoader__.load({
         'options.multi': 'Multiple candidates',
         'options.examples': 'Use saved prompts',
         'options.context': 'Understand context',
-        'options.contextHint': 'On submit, read the files, folders or sessions cited in the draft and send relevant excerpts to the selected model.',
-        'context.loading': 'Reading sources cited in the draft…',
-        'context.none': 'The draft has no recognizable sources.',
+        'options.contextHint': 'On submit, send excerpts from this conversation, tool results, project rules and cited sources to the selected model.',
+        'options.contextDepth': 'Context depth',
+        'options.context.quick': 'Quick',
+        'options.context.deep': 'Deep',
+        'options.context.explore': 'Explore',
+        'options.contextHint.quick': 'Send excerpts from recent messages, tool results, the project outline, rules and cited sources to the selected model.',
+        'options.contextHint.deep': 'Use session summaries, prior requirements and tool results to find relevant code, docs, rules and cited sources. Send excerpts to the selected model.',
+        'options.contextHint.explore': 'Start with Deep and let the selected model inspect project files and search keywords for up to two more rounds. Read-only. Uses extra model quota.',
+        'context.loading': 'Reading conversation and project context…',
+        'context.exploring': 'Exploring the project using this conversation…',
+        'context.source.history': 'Current conversation and tool activity',
+        'context.source.project': 'Project outline',
+        'context.source.explore': 'Model exploration',
+        'context.none': 'No conversation or project context was available.',
         'context.summary': 'Sources read {read}, partly read {partial}, skipped {skipped}',
         'context.read': 'Read',
         'context.partial': 'Partly read',
         'context.skipped': 'Skipped',
-        'context.failed': 'Could not read cited sources. Rewriting the draft now.',
+        'context.failed': 'Context unavailable. Rewriting the draft alone.',
         'context.expired': 'The source snapshot expired. This call uses the draft alone.',
         'context.reason.missing': 'Target does not exist',
         'context.reason.denied': 'Access denied',
@@ -272,6 +296,7 @@ window.__ModuleLoader__.load({
         'save.title': 'Title (optional)',
         'save.auto': 'First line by default, up to 60 characters',
         'candidate.partial': 'Only {count} candidates came back; the rest failed or timed out.',
+        'candidate.retry': 'Retry failed candidates',
         'gaps.added': 'Added',
         'gaps.changed': 'Changed',
         'gaps.removed': 'Removed',
@@ -421,6 +446,7 @@ window.__ModuleLoader__.load({
 .dsh-po-check input{margin:0;accent-color:var(--dsw-alias-brand-primary,#4c7dfa);cursor:pointer}
 .dsh-po-check input:disabled{cursor:default}
 .dsh-po-context-options{display:grid;gap:2px}
+.dsh-po-context-options .dsh-po-select{flex:0 1 auto;height:26px}
 .dsh-po-context-help,.dsh-po-context-status{color:var(--dsw-alias-label-secondary,#5f6368);font-size:12px;line-height:18px}
 .dsh-po-context-help{margin-inline-start:18px}
 .dsh-po-context-status{margin:3px 0 8px;overflow-wrap:anywhere}
@@ -974,6 +1000,7 @@ window.__ModuleLoader__.load({
       const [multiCandidate, setMultiCandidate] = useState(false)
       const [useExamples, setUseExamples] = useState(false)
       const [understandContext, setUnderstandContext] = useState(false)
+      const [contextDepth, setContextDepth] = useState('deep')
 
       // Candidates are the single source of truth for the result text; the
       // editor edits the active one and writes back on every keystroke.
@@ -982,7 +1009,8 @@ window.__ModuleLoader__.load({
       const active = candidates[activeCandidate]
       const edited = active?.text ?? ''
       const resultValid = active?.replaceable === true && active.anchors !== null
-      const [partial, setPartial] = useState(false)
+      const usableCount = candidates.filter((item) => item.replaceable).length
+      const partial = meta?.count > 1 && usableCount < meta.count
       const [compressing, setCompressing] = useState(false)
 
       // Clarification round: questions, per-question answers, and its state.
@@ -1051,7 +1079,6 @@ window.__ModuleLoader__.load({
         setSaveNote('')
         setCandidates([])
         setActiveCandidate(0)
-        setPartial(false)
         setCompressing(false)
         setClarifyQuestions([])
         setClarifyAnswers([])
@@ -1143,7 +1170,7 @@ window.__ModuleLoader__.load({
         place()
       }, [place])
 
-      const run = useCallback((round, ask = false, answers = [], noQuestions = false) => {
+      const run = useCallback((round, ask = false, answers = [], noQuestions = false, previous = []) => {
         const { base, details, contextId, rewrite } = round
         round.answers = answers
         const body = { ...base, contextId }
@@ -1174,18 +1201,31 @@ window.__ModuleLoader__.load({
         }
         setPhase('loading')
         setMeta({ ...details, noQuestions })
+        const kept = previous.filter((item) => item.replaceable)
+        if (kept.length) {
+          body.candidateIndices = Array.from({ length: details.count }, (_, index) => index)
+            .filter((index) => !kept.some((item) => item.index === index))
+        }
         requestModel(OPTIMIZE_PATH, {
           ...body, ...rewrite, clarifications: answers.length ? answers : undefined,
         }, (data) => {
           receive(data)
-          const items = (data.candidates ?? [])
+          const incoming = (data.candidates ?? [])
             .filter((item) => typeof item?.prompt === 'string' && item.prompt.trim())
             .map((item, index) => candidateOf(item, index, base.references))
-          if (!items.length) throw new Error(t('panel.unknownError'))
+            .filter((item) => !body.candidateIndices || body.candidateIndices.includes(item.index))
+          if (!incoming.length) throw new Error(t('panel.unknownError'))
+          const items = [...kept, ...incoming].sort((left, right) => left.index - right.index)
           setCandidates(items)
-          setPartial(data.partial === true)
+          const preferred = incoming.find((item) => item.replaceable) ?? kept[0]
+          setActiveCandidate(Math.max(0, items.indexOf(preferred)))
           setPhase('success')
         }, (message) => {
+          if (previous.length) {
+            setSaveNote(message)
+            setPhase('success')
+            return
+          }
           setErrorText(message)
           setPhase('error')
         })
@@ -1206,7 +1246,6 @@ window.__ModuleLoader__.load({
         setErrorText('')
         setCandidates([])
         setActiveCandidate(0)
-        setPartial(false)
         setCompressing(false)
         setContextReport(null)
         const references = occurrences.map(({ source, ref, label, offset, length, clipboardText, appearance, invalid }) =>
@@ -1215,6 +1254,7 @@ window.__ModuleLoader__.load({
           prompt: source, taskType, provider: info.selection.provider, model: info.selection.model,
           effort: info.selection.reasoningEffort, references: references.length ? references : undefined,
           sessionId: props.sessionId, understandContext: understandContext || undefined,
+          contextDepth: understandContext ? contextDepth : undefined,
         }
         const examples = useExamples && libraryPhase === 'ready' ? pickReferences(prompt, library, 2, taskType) : []
         const budget = budgetFor(budgetPreset, prompt.length, mode)
@@ -1235,7 +1275,7 @@ window.__ModuleLoader__.load({
           run(round, ask)
         })
       }, [choice, effectiveSelection, resolveLive, openReady, taskType, useExamples, library, libraryPhase, mode,
-        budgetPreset, multiCandidate, requestModel, run, props.sessionId, understandContext])
+        budgetPreset, multiCandidate, requestModel, run, props.sessionId, understandContext, contextDepth])
 
       const answerClarify = useCallback(
         (index, value) => {
@@ -1367,7 +1407,8 @@ window.__ModuleLoader__.load({
 
       const retry = () => {
         const round = roundRef.current
-        if (round) run(round, false, round.answers)
+        setSaveNote('')
+        if (round) run(round, false, round.answers, meta?.noQuestions, candidates)
       }
       const refine = () => begin(edited, askFirst, nativeReferences(active))
 
@@ -1649,14 +1690,20 @@ window.__ModuleLoader__.load({
             ),
           ),
           h('div', { className: 'dsh-po-context-options' },
-            h('label', { className: 'dsh-po-check' },
-              h('input', {
-                type: 'checkbox', checked: understandContext, 'aria-description': t('options.contextHint'),
-                onChange: (event) => setUnderstandContext(event.target.checked),
-              }),
-              h('span', null, t('options.context')),
+            h('div', { className: 'dsh-po-options-row' },
+              h('label', { className: 'dsh-po-check' },
+                h('input', {
+                  type: 'checkbox', checked: understandContext, 'aria-description': t('options.contextHint'),
+                  onChange: (event) => setUnderstandContext(event.target.checked),
+                }),
+                h('span', null, t('options.context')),
+              ),
+              understandContext ? h('select', {
+                className: 'dsh-po-select', value: contextDepth, 'aria-label': t('options.contextDepth'),
+                onChange: (event) => setContextDepth(event.target.value),
+              }, CONTEXT_DEPTHS.map((value) => h('option', { key: value, value }, t('options.context.' + value)))) : null,
             ),
-            h('div', { className: 'dsh-po-context-help' }, t('options.contextHint')),
+            h('div', { className: 'dsh-po-context-help' }, t(understandContext ? 'options.contextHint.' + contextDepth : 'options.contextHint')),
           ),
         )
       }
@@ -1664,7 +1711,7 @@ window.__ModuleLoader__.load({
       if (phase === 'reading') {
         body = h('div', { className: 'dsh-po-state' },
           h('span', { className: 'dsh-po-spinner dsh-po-spinner-lg' }),
-          h('span', { role: 'status' }, t('context.loading')),
+          h('span', { role: 'status' }, t(contextDepth === 'explore' ? 'context.exploring' : 'context.loading')),
         )
       } else if (phase === 'loading') {
         body = h(
@@ -1721,7 +1768,9 @@ window.__ModuleLoader__.load({
                 ),
               )
             : null,
-          partial ? h('div', { className: 'dsh-po-hint' }, t('candidate.partial', { count: candidates.length })) : null,
+          partial ? h('div', { className: 'dsh-po-hint' }, t('candidate.partial', { count: usableCount }),
+            h('button', { type: 'button', className: 'dsh-po-mini', disabled: compressing || saving, onClick: retry },
+              t('candidate.retry'))) : null,
           meta.noQuestions ? h('div', { className: 'dsh-po-hint', role: 'status' }, t('clarify.none')) : null,
           meta.references !== null
             ? h('div', {
@@ -1864,7 +1913,11 @@ window.__ModuleLoader__.load({
         foot = h(
           'div',
           { className: 'dsh-po-foot' },
-          h('button', { type: 'button', className: 'dsh-po-ghost', onClick: () => close(true) }, t('panel.cancel')),
+          h('button', { type: 'button', className: 'dsh-po-ghost', onClick: () => {
+            if (!candidates.length) return close(true)
+            cancelRequest()
+            setPhase('success')
+          } }, t('panel.cancel')),
         )
       } else if (phase === 'success') {
         foot = h(
@@ -1893,7 +1946,7 @@ window.__ModuleLoader__.load({
               },
               t('panel.regenerate'),
             ),
-            active?.replaceable === false ? h('button', {
+            !partial && active?.replaceable === false ? h('button', {
               type: 'button', className: 'dsh-po-ghost', onClick: retry,
             }, t('panel.retry')) : null,
           ),
@@ -2197,8 +2250,8 @@ window.__ModuleLoader__.load({
           notice ? h('div', { role: 'status' }, t(notice)) : null,
           h('details', null,
             h('summary', null, h('span', { role: 'status' }, t('context.summary', counts))),
-            h('ul', null, statuses.map(({ label, state, reason }, index) => h('li', { key: index },
-              label + ' · ' + t('context.' + state) + (reason ? ' · ' + t('context.reason.' + reason) : ''),
+            h('ul', null, statuses.map(({ kind, label, state, reason }, index) => h('li', { key: index },
+              (kind ? t('context.source.' + kind) : label) + ' · ' + t('context.' + state) + (reason ? ' · ' + t('context.reason.' + reason) : ''),
             )), omitted ? h('li', null, t('context.reason.budget') + ' · ' + omitted) : null),
           ),
         )

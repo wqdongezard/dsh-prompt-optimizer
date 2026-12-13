@@ -273,7 +273,23 @@ export function referenceHints(entries) {
   return '引用标记（每个占位符按原样保留一次，留在对应要求处）\n' + rows.join('\n')
 }
 
-export function restoreReferences(text, entries, verifyPaths = true) {
+export function restoreReferences(text, entries, verifyPaths = true, knownPaths) {
+  const restored = restoreExact(text, entries, verifyPaths, knownPaths)
+  if (restored || !verifyPaths || !entries.length) return restored
+  const paths = new Set(entries.filter((entry) => !entry.native && (entry.kind === 'path' || entry.kind === 'folder'))
+    .map((entry) => entry.token))
+  if (!paths.size) return undefined
+  const unwrapped = text.replace(QUOTED, (quote) => paths.has(quote.slice(1, -1)) ? quote.slice(1, -1) : quote)
+  const spaced = unwrapped.replace(PLACEHOLDER, (token, offset) => {
+    if (!paths.has(token)) return token
+    const before = /\p{Script=Han}/u.test(unwrapped[offset - 1] ?? '') ? ' ' : ''
+    const after = /\p{Script=Han}/u.test(unwrapped[offset + token.length] ?? '') ? ' ' : ''
+    return before + token + after
+  })
+  return spaced === text ? undefined : restoreExact(spaced, entries, true, knownPaths)
+}
+
+function restoreExact(text, entries, verifyPaths, knownPaths) {
   const lookup = new Map(entries.map((entry) => [entry.token, entry]))
   const anchors = []
   const plainPieces = []
@@ -294,18 +310,30 @@ export function restoreReferences(text, entries, verifyPaths = true) {
   const plain = plainPieces.join('') + suffix
   if (lookup.size || /⟦\s*DSH[_ -]?REF/i.test(plain)) return undefined
   result += suffix
-  if (verifyPaths && !validateReferences(result, anchors)) return undefined
+  if (verifyPaths && !validateReferences(result, anchors, knownPaths)) return undefined
   return { prompt: result, anchors }
 }
 
-export function validateReferences(text, anchors) {
+export function validateReferences(text, anchors, knownPaths) {
   const native = anchors.filter((entry) => entry.native)
     .map((entry) => ({ ...entry.native, offset: entry.offset }))
   // Reparse the restored spelling too. This catches placeholders joined to
   // adjacent text or wrapped in quotes/fences that change path recognition.
   const actual = findReferences(text, native)
-  return actual.length === anchors.length && actual.every((item, i) =>
-    item.start === anchors[i].offset && item.raw === anchors[i].clipboardText)
+  const allowed = new Set(knownPaths)
+  for (const item of actual) if (item.native) allowed.delete(item.value)
+  const offsets = new Set(anchors.map((anchor) => anchor.offset))
+  for (const item of actual) if (offsets.has(item.start)) allowed.delete(item.value)
+  let index = 0
+  for (const item of actual) {
+    const anchor = anchors[index]
+    if (item.start === anchor?.offset && item.raw === anchor.clipboardText) {
+      index++
+    } else if (item.kind !== 'path' || item.raw.startsWith('@') || !allowed.delete(item.value)) {
+      return false
+    }
+  }
+  return index === anchors.length
 }
 
 export function showReferenceLabels(text, entries) {

@@ -28,7 +28,7 @@ class Skip extends Error {
   }
 }
 
-function reasonFor(error) {
+export function reasonFor(error) {
   if (error instanceof Skip) return error.reason
   if (/ENOENT|ENOTDIR|NOT_FOUND|not-found/iu.test(error?.code ?? '')) return 'missing'
   if (/EACCES|EPERM|DENIED|FORBIDDEN/iu.test(error?.code ?? '')) return 'denied'
@@ -36,11 +36,11 @@ function reasonFor(error) {
   return 'unavailable'
 }
 
-function service(ctx, name) {
+export function service(ctx, name) {
   return typeof ctx.get === 'function' ? ctx.get(name) : ctx[name]
 }
 
-function limitText(text, budget) {
+export function limitText(text, budget) {
   if (budget <= 0) return ''
   // UTF-8 never needs fewer bytes than the number of complete UTF-16 units.
   let sample = text.slice(0, budget).replace(/[\uD800-\uDBFF]$/u, '')
@@ -51,7 +51,7 @@ function limitText(text, budget) {
   return encoded.subarray(0, end).toString('utf8')
 }
 
-function terms(text) {
+export function terms(text) {
   const result = new Set()
   for (const match of sameText(text).matchAll(/[a-z\d_-]{3,}|[\p{Script=Han}]{2,}/gu)) {
     const part = match[0]
@@ -67,7 +67,7 @@ function terms(text) {
   return result
 }
 
-function overlap(query, text) {
+export function overlap(query, text) {
   let score = 0
   for (const word of terms(text)) if (query.has(word)) score++
   return score
@@ -139,7 +139,7 @@ function idFor(policy, info) {
   return policy.paths === win32 ? info.name.toLowerCase() : info.name
 }
 
-async function fileExcerpt(policy, entry, budget, query, signal) {
+async function fileExcerpt(policy, entry, budget, query, signal, search = []) {
   const { fs, raw } = policy
   const length = Math.min(CONTEXT_LIMITS.fileBytes, raw.left, entry.info.size ?? Infinity)
   if (!length) throw new Skip(entry.info.size === 0 ? 'empty' : 'budget')
@@ -158,9 +158,12 @@ async function fileExcerpt(policy, entry, budget, query, signal) {
   } catch {
     throw new Skip('binary')
   }
-  const selected = excerpts(textWindows(text), query, budget)
+  const windows = textWindows(text)
+  const matches = search.length ? windows.filter((line) => search.some((word) => sameText(line).includes(word))) : []
+  if (search.length && !matches.length) return undefined
+  const selected = excerpts(search.length ? matches : windows, query, budget)
   if (!selected.text) throw new Skip('empty')
-  return { ...selected, cropped: selected.cropped || partial }
+  return { ...selected, cropped: selected.cropped || partial || matches.length > 0 && matches.length < windows.length }
 }
 
 async function directoryExcerpt(policy, entry, budget, query, signal, readFile, explicitlyCited) {
@@ -265,11 +268,15 @@ function sessionExcerpt(session, budget, query) {
 
 async function sourceSession(ctx, request, id, raw, query, signal) {
   if (id === request.sessionId) throw new Skip('self')
+  return inspectSession(ctx, id, raw, signal, (session) => sessionExcerpt(session, CONTEXT_LIMITS.sourceBytes, query))
+}
+
+export async function inspectSession(ctx, id, raw, signal, read) {
   const live = service(ctx, 'sessions')?.get(id)
   if (live) {
     if (raw.left < CONTEXT_LIMITS.sessionTextBytes) throw new Skip('budget')
     raw.left -= CONTEXT_LIMITS.sessionTextBytes
-    return sessionExcerpt(live, CONTEXT_LIMITS.sourceBytes, query)
+    return read(live)
   }
   const persistence = service(ctx, 'sessionPersistence')
   const queryService = service(ctx, 'sessionQuery')
@@ -282,7 +289,7 @@ async function sourceSession(ctx, request, id, raw, query, signal) {
   raw.left -= meta.sizeBytes
   return queryService.inspectSession(id, (session) => {
     signal.throwIfAborted()
-    return sessionExcerpt(session, CONTEXT_LIMITS.sourceBytes, query)
+    return read(session)
   }, signal)
 }
 
@@ -300,7 +307,33 @@ async function filePolicy(ctx, header, raw, signal) {
   if ((await fs.stat(base, signal))?.type !== 'directory') throw new Skip('noBase')
   const config = service(ctx, 'fileReferences')?.config?.excludedDirectories
   const excluded = new Set([...DEFAULT_EXCLUDED, ...(Array.isArray(config) ? config : [])].map(sameText))
-  return { fs, cwd, paths, excluded, raw }
+  return { fs, cwd, paths, excluded, raw, base }
+}
+
+export async function projectAccess(ctx, header, raw, signal, cited) {
+  const policy = await filePolicy(ctx, header, raw, signal)
+  const { fs, paths, base, excluded } = policy
+  const root = fs.processPath(base)
+  if (!fs.listDir || paths.parse(root).root === root) throw new Skip('unsupported')
+  const matches = (target, relative) => fs.contains(base, target) &&
+    paths.relative(paths.resolve(root, relative), fs.processPath(target)) === ''
+  return {
+    async list(directory, limit) {
+      signal.throwIfAborted()
+      const target = directory ? (await targetFor(policy, directory, signal)).target : base
+      if (!matches(target, directory)) throw new Skip('outside')
+      const children = await fs.listDir(target, signal)
+      signal.throwIfAborted()
+      return children.slice(0, limit + 1).filter(({ name, target }) => !name.startsWith('.') && !excluded.has(sameText(name)) &&
+        !/[\x00-\x1f\x7f/\\:]/u.test(name) && matches(target, paths.join(directory, name)) &&
+        !cited.has('fs:' + idFor(policy, { name: fs.processPath(target) })))
+    },
+    async read(relative, budget, query, search) {
+      const entry = await targetFor(policy, relative, signal)
+      if (!matches(entry.target, relative) || entry.info.type !== 'file') throw new Skip('outside')
+      return fileExcerpt(policy, entry, budget, query, signal, search)
+    },
+  }
 }
 
 function keyFor(entry) {
@@ -312,7 +345,7 @@ function labelFor(entry) {
   return (entry.native?.label || entry.raw).slice(0, 200)
 }
 
-function abortable(signal, action) {
+export function abortable(signal, action) {
   signal.throwIfAborted()
   let stop
   const stopped = new Promise((_, reject) => { stop = () => reject(signal.reason) })
@@ -424,7 +457,7 @@ export async function collectContext(ctx, request, signal) {
   }
 }
 
-function tagSafeJson(value) {
+export function tagSafeJson(value) {
   return JSON.stringify(value).replace(/[<>&]/gu, (char) => '\\u00' + char.charCodeAt(0).toString(16))
 }
 
@@ -484,19 +517,20 @@ export function createSnapshots() {
   }
   return {
     add(request, snapshot) {
-      if (!snapshot.materials.length) return undefined
+      if (!snapshot.materials.length && !snapshot.background) return undefined
       if (entries.size >= CONTEXT_LIMITS.snapshots) remove(entries.keys().next().value)
       const id = randomUUID()
       const timer = setTimeout(() => remove(id), CONTEXT_LIMITS.snapshotMs)
       timer.unref()
-      const { sessionId, provider, model, effort } = request
-      entries.set(id, { sessionId, provider, model, effort, snapshot, timer })
+      const { sessionId, provider, model, effort, contextDepth } = request
+      entries.set(id, { sessionId, provider, model, effort, contextDepth, snapshot, timer })
       return id
     },
     get(request) {
       const entry = entries.get(request.contextId)
       return entry && entry.sessionId === request.sessionId && entry.provider === request.provider &&
-        entry.model === request.model && entry.effort === request.effort ? entry.snapshot : undefined
+        entry.model === request.model && entry.effort === request.effort && entry.contextDepth === request.contextDepth
+        ? entry.snapshot : undefined
     },
     clear() {
       for (const id of entries.keys()) remove(id)

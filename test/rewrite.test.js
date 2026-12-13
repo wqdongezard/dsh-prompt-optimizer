@@ -150,6 +150,70 @@ test('all candidates start before any resolves, share a prefix and keep their or
   assert.equal(getEventListeners(parent, 'abort').length, 0)
 })
 
+test('Chinese prose and extra Markdown around intact path markers keep all three candidates usable', async () => {
+  const ctx = mockLLM(({ text, slot }) => {
+    const token = text.match(/⟦DSH_REF_[^⟧]+⟧/u)[0]
+    return ['请检查' + token + '并修复。', '请检查 `' + token + '`。', '请检查 ' + token + '。'][slot]
+  })
+  const result = await optimizeAll(ctx, { ...base, prompt: '检查 src/parser.js。', candidates: 3 }, signal())
+  assert.equal(ctx.calls.length, 3)
+  assert.equal(result.partial, false)
+  assert.deepEqual(result.items.map((item) => item.prompt),
+    ['请检查 src/parser.js 并修复。', '请检查 src/parser.js。', '请检查 src/parser.js。'])
+  for (const item of result.items) {
+    assert.deepEqual(item.anchors, [{ offset: 4, clipboardText: 'src/parser.js' }])
+  }
+})
+
+test('only failed candidates retry with the same style, even with context disabled', async () => {
+  const ctx = mockLLM(({ text, slot }) => {
+    if (slot === 0) return '漏掉路径'
+    if (slot === 1) return { kind: 'error', failure: { status: 429, message: 'busy' } }
+    return '检查 ' + text.match(/⟦DSH_REF_[^⟧]+⟧/u)[0] + '。'
+  })
+  const result = await optimizeAll(ctx, { ...base, prompt: '检查 src/parser.js。', candidates: 3 }, signal())
+  assert.equal(ctx.calls.length, 5)
+  assert.match(ctx.calls[3].text, /上次输出的引用未通过校验[\s\S]*精炼直给/u)
+  assert.equal(ctx.calls[4].text, ctx.calls[1].text)
+  assert.equal(result.partial, false)
+  assert.deepEqual(result.items.map((item) => item.index), [0, 1, 2])
+  assert.ok(result.items.every((item) => item.anchors?.length === 1))
+})
+
+test('persistent extra paths stay blocked and do not count as successful candidates', async () => {
+  const ctx = mockLLM(({ text }) => text.includes('精炼直给') ? '另读 other/config.json。' : '检查登录流程。')
+  const result = await optimizeAll(ctx, { ...base, candidates: 3 }, signal())
+  assert.equal(ctx.calls.length, 4)
+  assert.equal(result.partial, true)
+  assert.deepEqual(result.items[0], { index: 0, prompt: base.prompt, gaps: {}, replaceable: false })
+  assert.deepEqual(result.items.slice(1).map((item) => item.prompt), ['检查登录流程。', '检查登录流程。'])
+})
+
+test('empty responses retry once without replaying earlier sections', async () => {
+  const prompt = '甲'.repeat(6000) + '乙'.repeat(500)
+  const ctx = mockLLM((call) => call.slot === 1 ? '<prompt> </prompt>' : echo(call))
+  const result = await optimizeAll(ctx, { ...base, prompt }, signal())
+  assert.equal(ctx.calls.length, 3)
+  assert.equal(ctx.calls[1].text, ctx.calls[2].text)
+  assert.equal(result.items[0].prompt, prompt)
+  const empty = mockLLM(() => '')
+  await assert.rejects(optimizeAll(empty, base, signal()), /没有返回文本/u)
+  assert.equal(empty.calls.length, 2)
+})
+
+test('permanent failures do not retry and cancellation interrupts the retry delay', async () => {
+  const denied = mockLLM(() => ({ kind: 'error', failure: { status: 401, message: 'denied' } }))
+  await assert.rejects(optimizeAll(denied, base, signal()), /denied/u)
+  assert.equal(denied.calls.length, 1)
+  const parent = new AbortController()
+  const busy = mockLLM(() => { throw Object.assign(new Error('offline'), { code: 'ECONNRESET' }) })
+  const work = optimizeAll(busy, base, parent.signal)
+  await tick()
+  parent.abort()
+  await assert.rejects(work, { name: 'AbortError' })
+  assert.equal(busy.calls.length, 1)
+})
+
 for (const timeout of ['candidateMs', 'totalMs']) {
   test(timeout + ' returns partial success, aborting a stalled first call even if the adapter ignores it', async () => {
     const ctx = mockLLM(({ slot }) => slot === 0 ? new Promise(() => {}) : 'done')

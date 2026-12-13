@@ -436,7 +436,9 @@ test('Chinese and English panel keys, substitutions and plugin metadata match', 
 test('context starts unchecked on each open and opting in never reads before submitting', async () => {
   const ui = await panel('Read ./src/parser.js')
   assert.equal(ui.checkbox('理解上下文').props.checked, false)
+  assert.equal(ui.find('select', '上下文深度'), undefined)
   await ui.check('理解上下文')
+  assert.equal(ui.find('select', '上下文深度').props.value, 'deep')
   assert.equal(ui.requests.length, 0)
   assert.equal(ui.checkbox('理解上下文').props.checked, true)
   await ui.click('关闭')
@@ -445,6 +447,21 @@ test('context starts unchecked on each open and opting in never reads before sub
   await ui.click('开始优化')
   assert.deepEqual(ui.requests.map(({ route }) => route), ['optimize'])
   assert.equal(ui.requests[0].body.understandContext, undefined)
+  assert.equal(ui.requests[0].body.contextDepth, undefined)
+})
+
+test('explore is opt-in and sends the same depth with the prepared session snapshot', async () => {
+  const ui = await panel('按刚才的要求继续')
+  await ui.check('理解上下文')
+  await ui.set(ui.find('select', '上下文深度'), 'explore')
+  assert.match(ui.text(), /额外消耗模型额度/u)
+  assert.equal(ui.requests.length, 0)
+  await ui.click('开始优化')
+  assert.equal(ui.requests[0].body.contextDepth, 'explore')
+  await ui.reply({ contextId: 'explored', statuses: [{ kind: 'history', state: 'read' }] })
+  assert.equal(ui.requests[1].body.contextDepth, 'explore')
+  assert.equal(ui.requests[1].body.contextId, 'explored')
+  assert.match(ui.text(), /当前对话与工具记录/u)
 })
 
 test('reading stays open on outside input, freezes the draft, and context handles survive answers and compression', async () => {
@@ -457,6 +474,7 @@ test('reading stays open on outside input, freezes the draft, and context handle
   await ui.click('开始优化')
   assert.equal(ui.requests[0].route, 'context')
   assert.equal(ui.requests[0].body.understandContext, true)
+  assert.equal(ui.requests[0].body.contextDepth, 'deep')
   assert.equal(ui.requests[0].body.sessionId, 'current')
   assert.match(ui.text(), /正在读取/u)
   await ui.act(() => ui.listeners.get('pointerdown')({ target: { closest: () => null } }))
@@ -477,6 +495,7 @@ test('reading stays open on outside input, freezes the draft, and context handle
   await ui.reply({ candidates: [{ prompt: text, anchors: [{ offset: 421, clipboardText: 'src/parser.js' }] }] })
   await ui.click('压缩到预算')
   assert.equal(ui.requests[3].body.contextId, 'round-handle')
+  assert.equal(ui.requests[3].body.contextDepth, 'deep')
   assert.equal(ui.requests[3].body.prompt, text)
   assert.equal(ui.requests[3].body.budget, 240)
   assert.equal(ui.requests[3].body.mode, 'compress')
@@ -547,6 +566,50 @@ test('the real replace action supplies the semantic draft, preserving duplicate 
     cursor = reference.offset + reference.length
   }
   assert.equal(sendText + written.text.slice(cursor), edited)
+})
+
+test('mixed results open the first usable tab and count only usable candidates', async () => {
+  const ui = await panel('修复登录流程')
+  await ui.check('生成多个候选')
+  await ui.click('开始优化')
+  await ui.reply({ candidates: [
+    { index: 0, prompt: '修复登录流程', replaceable: false },
+    { index: 2, prompt: '修复登录失败的问题。' },
+  ], partial: true })
+  assert.equal(ui.find('textarea').props.value, '修复登录失败的问题。')
+  assert.match(ui.text(), /已生成 1 个候选/u)
+  assert.equal(ui.find('button', '替换原文').props.disabled, false)
+  await ui.click('精炼直给')
+  assert.equal(ui.find('button', '替换原文').props.disabled, true)
+})
+
+test('retrying missing styles preserves edits through cancellation, errors and late responses', async () => {
+  const ui = await panel('修复登录流程')
+  await ui.check('生成多个候选')
+  await ui.check('理解上下文')
+  await ui.click('开始优化')
+  await ui.reply({ contextId: 'same-round', statuses: [] })
+  await ui.reply({ candidates: [{ index: 1, prompt: '第二版' }], partial: true })
+  await ui.set(ui.find('textarea'), '我的编辑')
+  await ui.click('重试失败的候选')
+  assert.deepEqual(ui.requests[2].body, { ...ui.requests[1].body, candidateIndices: [0, 2] })
+  await ui.click('取消')
+  assert.equal(ui.requests[2].signal.aborted, true)
+  assert.equal(ui.find('textarea').props.value, '我的编辑')
+  await ui.click('重试失败的候选')
+  await ui.reply({ ok: false, error: '仍然不可用' })
+  assert.equal(ui.find('textarea').props.value, '我的编辑')
+  await ui.click('重试失败的候选')
+  await ui.reply({ candidates: [{ index: 2, prompt: '第三版' }], partial: true })
+  assert.equal(ui.find('textarea').props.value, '第三版')
+  await ui.click('重试失败的候选')
+  assert.deepEqual(ui.requests.at(-1).body.candidateIndices, [0])
+  await ui.reply({ candidates: [{ index: 0, prompt: '第一版' }] })
+  await ui.reply({ candidates: [{ index: 0, prompt: '已取消的请求' }] }, 2)
+  assert.equal(ui.find('textarea').props.value, '第一版')
+  assert.equal(ui.find('button', '重试失败的候选'), undefined)
+  await ui.click('边界与验收')
+  assert.equal(ui.find('textarea').props.value, '我的编辑')
 })
 
 test('invalid model candidates cannot replace or save the draft and can be retried', async () => {
